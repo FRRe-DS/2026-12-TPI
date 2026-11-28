@@ -398,6 +398,22 @@
         "conductores:read",
         "conductores:write"
       ],
+      "protocolMappers": [
+        {
+          "name": "rol de servicio para M8 (RF-6.4)",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "role",
+            "claim.value": "SERVICIO",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false"
+          }
+        }
+      ],
       "attributes": {
         "post.logout.redirect.uris": "*"
       }
