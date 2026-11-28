@@ -1,6 +1,10 @@
-import { PrismaClient, TripState, ActorRole, VehicleType, CancellationReason, TripAction } from "../../generated/prisma/client.js";
+import { PrismaClient, Prisma, TripState, ActorRole, VehicleType, CancellationReason, TripAction } from "../../generated/prisma/client.js";
+import { recordTransition } from "../telemetria/metricas.js";
+import type { AnyDomainEvent } from "../services/event-publisher.service.js";
 
 export interface CreateTripRepoInput {
+  /** Id del viaje; si no viene, lo genera la base. */
+  id?: string;
   requestId: string;
   clientId: string;
   driverId: string;
@@ -45,6 +49,8 @@ export interface TransitionTripRepoInput {
   cancelledFromState?: TripState;
   requiresRedispatch?: boolean;
   metadata?: Record<string, unknown>;
+  /** Evento a publicar por esta transición; se guarda en la misma transacción. */
+  domainEvent: AnyDomainEvent;
 }
 
 /**
@@ -53,6 +59,22 @@ export interface TransitionTripRepoInput {
  */
 export class TripRepository {
   constructor(private readonly db: PrismaClient) {}
+
+  /**
+   * Patrón outbox (RNF-10): guarda el evento como pendiente dentro de la misma transacción que el viaje,
+   * así se confirman los dos o ninguno. Se guarda siempre, esté o no configurado RabbitMQ: si todavía no se
+   * puede enviar, queda pendiente y no se pierde.
+   */
+  private async saveToOutbox(tx: Prisma.TransactionClient, event: AnyDomainEvent) {
+    await tx.outboxEvent.create({
+      data: {
+        eventId: event.eventId,
+        eventType: event.eventType,
+        tripId: event.tripId,
+        envelope: event as unknown as Prisma.InputJsonValue,
+      },
+    });
+  }
 
   async checkDatabaseHealth(): Promise<boolean> {
     await this.db.$queryRaw`SELECT 1`;
@@ -68,12 +90,18 @@ export class TripRepository {
   }
 
   /**
-   * Crea el viaje en `trips` y su primer registro en `trip_event_history` en una única transacción ACID.
+   * Crea el viaje en `trips`, su primer registro en `trip_event_history` y el evento pendiente en la
+   * outbox, en una única transacción ACID.
    */
-  async createTripWithInitialEvent(input: CreateTripRepoInput, actorId: string) {
-    return this.db.$transaction(async (tx) => {
+  async createTripWithInitialEvent(
+    input: CreateTripRepoInput,
+    actorId: string,
+    domainEvent: AnyDomainEvent
+  ) {
+    const created = await this.db.$transaction(async (tx) => {
       const trip = await tx.trip.create({
         data: {
+          id: input.id,
           requestId: input.requestId,
           clientId: input.clientId,
           driverId: input.driverId,
@@ -102,8 +130,12 @@ export class TripRepository {
         },
       });
 
+      await this.saveToOutbox(tx, domainEvent);
+
       return trip;
     });
+    recordTransition("NONE", "PENDING_ARRIVAL", "SYSTEM", "CREATE");
+    return created;
   }
 
   /**
@@ -188,7 +220,7 @@ export class TripRepository {
       ...(input.finalLongitude !== undefined ? { finalLongitude: input.finalLongitude } : {}),
     };
 
-    return this.db.$transaction(async (tx) => {
+    const updated = await this.db.$transaction(async (tx) => {
       if (input.expectedFromState) {
         const result = await tx.trip.updateMany({
           where: { id: input.tripId, state: input.expectedFromState },
@@ -223,8 +255,14 @@ export class TripRepository {
         },
       });
 
+      await this.saveToOutbox(tx, input.domainEvent);
+
       return updated;
     });
+    if (updated) {
+      recordTransition(input.expectedFromState ?? "UNKNOWN", input.targetState, input.actorRole, input.action, input.reason);
+    }
+    return updated;
   }
 
   /**

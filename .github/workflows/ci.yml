@@ -7,15 +7,13 @@ on:
       - m6/base-de-datos
     paths:
       - "backend/**"
+      - "frontend/**"
       - "openapi.yaml"
+      - ".dockerignore"
       - ".github/workflows/ci.yml"
   pull_request:
     branches:
       - m6/base-de-datos
-    paths:
-      - "backend/**"
-      - "openapi.yaml"
-      - ".github/workflows/ci.yml"
   workflow_dispatch:
 
 concurrency:
@@ -48,6 +46,18 @@ jobs:
           --health-interval 2s
           --health-timeout 3s
           --health-retries 30
+      rabbitmq:
+        image: rabbitmq:4-management-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: m6
+          RABBITMQ_DEFAULT_PASS: m6_dev
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q check_port_connectivity"
+          --health-interval 10s
+          --health-timeout 10s
+          --health-retries 10
 
     steps:
       - name: Descargar el código
@@ -80,6 +90,7 @@ jobs:
           DATABASE_URL: postgresql://m6user:m6password@localhost:5432/m6_trips?schema=public
           TEST_DATABASE_URL: postgresql://m6user:m6password@localhost:5432/m6_trips_test?schema=public
           M8_API_URL: ""
+          TEST_RABBITMQ_URL: amqp://m6:m6_dev@localhost:5672
 
       - name: Guardar reportes de tests como artefacto
         if: always()
@@ -88,6 +99,77 @@ jobs:
           name: g12-vitest-reports
           path: backend/reports/*.xml
           if-no-files-found: warn
+
+  imagen:
+    name: Imagen Docker (GHCR)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [calidad-y-tests, sast]
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v5
+
+      - name: Construir la imagen
+        run: |
+          VERSION=$(node -p "require('./backend/package.json').version")
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          docker build -f backend/Dockerfile -t m6-viajes-g12:ci .
+
+      - name: Probar arranque con PostgreSQL
+        run: |
+          set -euo pipefail
+          RED="m6-ci-${GITHUB_RUN_ID}"
+          cleanup() {
+            docker rm -f "${RED}-api" "${RED}-db" >/dev/null 2>&1 || true
+            docker network rm "$RED" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker network create "$RED"
+          docker run -d --name "${RED}-db" --network "$RED" \
+            -e POSTGRES_USER=m6user \
+            -e POSTGRES_PASSWORD=m6password \
+            -e POSTGRES_DB=m6_trips \
+            postgres:16-alpine
+          # pg_isready por TCP: el servidor temporal del entrypoint solo escucha por socket Unix
+          # y, si se consulta por socket, el loop corta antes de que arranque el servidor real.
+          for i in $(seq 1 30); do
+            if docker exec "${RED}-db" pg_isready -h 127.0.0.1 -p 5432 -U m6user -d m6_trips >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          docker exec "${RED}-db" pg_isready -h 127.0.0.1 -p 5432 -U m6user -d m6_trips
+          docker run -d --name "${RED}-api" --network "$RED" -p 3006:3006 \
+            -e DATABASE_URL="postgresql://m6user:m6password@${RED}-db:5432/m6_trips?schema=public" \
+            -e ENABLE_DEMO_AUTH=true \
+            m6-viajes-g12:ci
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:3006/health/details >/dev/null 2>&1; then
+              echo "health/details respondio 200"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "La imagen no respondio /health/details en 60 s"
+          docker logs "${RED}-api"
+          exit 1
+
+      # Publica solo desde la rama base: los PR construyen la imagen pero no la suben.
+      - name: Publicar en GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/m6/base-de-datos'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          IMAGEN="ghcr.io/$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')/m6-viajes-g12"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          for TAG in "$VERSION" "sha-${GITHUB_SHA::7}" latest; do
+            docker tag m6-viajes-g12:ci "$IMAGEN:$TAG"
+            docker push "$IMAGEN:$TAG"
+          done
 
   sast:
     name: Análisis estático SAST (Semgrep)
@@ -100,6 +182,15 @@ jobs:
     steps:
       - name: Descargar el código
         uses: actions/checkout@v5
+
+      - name: Instalar Node.js 22 para evaluar SARIF
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Probar el criterio de severidad
+        run: node --test backend/scripts/semgrep-quality-gate.test.mjs
 
       - name: Ejecutar Semgrep (OWASP Top 10, TypeScript, Node.js, Secrets)
         run: |
@@ -129,3 +220,6 @@ jobs:
         with:
           sarif_file: reports/semgrep-g12.sarif
           category: semgrep-g12
+
+      - name: Evaluar Quality Gate de Semgrep
+        run: node backend/scripts/semgrep-quality-gate.mjs reports/semgrep-g12.sarif
