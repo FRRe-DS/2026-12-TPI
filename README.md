@@ -620,30 +620,41 @@ Cada requisito funcional tiene su propio test, con el nombre `rf-6.x-...`. Todos
 
 ### Integración con el M8 real
 
-Esta prueba **no** corre en CI: necesita el M8 de otro grupo levantado (Docker Compose del repositorio `FRRe-DS/2026-10-TPI`, el M8 del Consorcio 2). Se hizo el **2026-11-28** contra su `main`, con su backend en `http://localhost:3000` y M6 fuera de Docker en `http://localhost:3007` con `M8_API_URL=http://localhost:3000`, `AUTH_CLIENT_ID=grupo-12`, `AUTH_CLIENT_SECRET=<secreto del cliente>` y `ENABLE_DEMO_AUTH=true`.
+Esta prueba **no** corre en CI: necesita el M8 de otro grupo levantado (Docker Compose del repositorio `FRRe-DS/2026-10-TPI`, el M8 del Consorcio 2). Se hizo el **2026-11-28** contra su `main`, con su backend en `http://localhost:3000` y M6 fuera de Docker en `http://localhost:3007` con `M8_API_URL=http://localhost:3000`, `AUTH_ISSUER=http://localhost:8081/realms/ds-2026-realm`, `AUTH_CLIENT_ID=grupo-12`, `AUTH_CLIENT_SECRET=<secreto del cliente>` y `ENABLE_DEMO_AUTH=true`.
 
 ```powershell
-# 1. M8 del Grupo 10 (en su repo clonado)
+# 1. Dependencias de M6 (desde la raíz del repo M6)
+#    No levantar el rabbitmq de M6: el del G10 usa los mismos puertos 5672/15672.
+docker compose up -d db keycloak-db keycloak
+cd backend
+npm install
+npx prisma migrate deploy
+npx prisma generate
+
+# 2. M8 del Grupo 10 (en su repo clonado)
 docker compose up -d --build postgres redis rabbitmq mailpit backend
 
-# 2. M6 en otra terminal (desde backend/)
+# 3. M6 en otra terminal (desde backend/)
 $env:PORT='3007'
 $env:M8_API_URL='http://localhost:3000'
+$env:AUTH_ISSUER='http://localhost:8081/realms/ds-2026-realm'
 $env:AUTH_CLIENT_ID='grupo-12'
 $env:AUTH_CLIENT_SECRET='<secreto del cliente grupo-12>'
 $env:ENABLE_DEMO_AUTH='true'
 npm run dev
 
-# 3. Crear el viaje y el QR
+# 4. Crear el viaje y el QR
 #    POST http://localhost:3007/trips            (X-Actor-Role: SYSTEM)
 #    POST http://localhost:3007/trips/{id}/arrived (X-Actor-Role: DRIVER, X-Actor-Id: <driverId>)
 #    POST http://localhost:3000/api/v1/viajes/{id}/qr
 #      Authorization: Bearer <token client_credentials de grupo-12>, body {"clienteId":"<clientId>"}
 
-# 4. Iniciar el viaje (M6 valida con M8)
+# 5. Iniciar el viaje (M6 valida con M8)
 #    POST http://localhost:3007/trips/{id}/start
 #      X-Actor-Role: DRIVER, X-Actor-Id: <driverId>, body {"verificationToken":"<token del QR>"}
 ```
+
+> Si el Keycloak de M6 ya se había levantado antes de agregar el rol `SERVICIO` al realm, hay que recrear su volumen (o borrar solo la base de Keycloak) para que tome el realm nuevo. `docker compose down -v` también borra la base de viajes.
 
 Resultado: **todas las verificaciones en verde**.
 

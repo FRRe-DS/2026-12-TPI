@@ -213,8 +213,29 @@ export class M8QrValidatorService {
         }
 
         // 200: el QR quedó consumido en M8. Se devuelve { qrId, viajeId, usadoEn }.
-        const data = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-        if (tripId && typeof data.viajeId === "string" && data.viajeId !== tripId) {
+        // Un 200 con un cuerpo inesperado no se acepta: se reintenta con la misma
+        // Idempotency-Key y, si persiste, se responde 503 (RNF-13).
+        const data: unknown = await response.json().catch(() => null);
+        const viajeId =
+          data !== null && typeof data === "object" && "viajeId" in data
+            ? (data as { viajeId?: unknown }).viajeId
+            : undefined;
+
+        if (typeof viajeId !== "string" || viajeId.trim() === "") {
+          const failure = this.unavailable(
+            "M8 devolvió una respuesta inválida al validar el QR."
+          );
+          console.error("[M8QrValidatorService] M8 respondió 200 sin un viajeId válido.");
+          lastFailure = failure;
+
+          if (attempt < attempts) {
+            await this.sleep(this.retryDelayMs);
+            continue;
+          }
+          return failure;
+        }
+
+        if (tripId && viajeId !== tripId) {
           return {
             valid: false,
             code: "INVALID_VERIFICATION_CODE",

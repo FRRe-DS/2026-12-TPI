@@ -14,6 +14,17 @@ function errorResponse(status: number, body: unknown = {}, headers = new Headers
   return { ok: false, status, headers, json: async () => body };
 }
 
+function invalidJsonResponse() {
+  return {
+    ok: true,
+    status: 200,
+    headers: new Headers(),
+    json: async () => {
+      throw new Error("respuesta no JSON");
+    },
+  };
+}
+
 /** Extrae el header Idempotency-Key de una llamada mockeada a fetch. */
 function idempotencyKeyOf(call: unknown[] | undefined): string | undefined {
   const init = call?.[1] as { headers?: Record<string, string> } | undefined;
@@ -161,6 +172,65 @@ describe("M8QrValidatorService - contrato vigente de M8 (POST /api/v1/qr/validac
     const result = await validator.validate(TOKEN, TRIP_ID);
 
     expect(result).toMatchObject({ valid: false, code: "INVALID_VERIFICATION_CODE" });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("un 200 sin viajeId no valida el QR y termina en 503 tras reintentar", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const mockFetch = vi.fn().mockResolvedValue(okResponse({}));
+    vi.stubGlobal("fetch", mockFetch);
+
+    const result = await validator.validate(TOKEN, TRIP_ID);
+
+    expect(result).toMatchObject({
+      valid: false,
+      code: "DEPENDENCY_UNAVAILABLE",
+      retryAfterSeconds: 5,
+    });
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(idempotencyKeyOf(mockFetch.mock.calls[0])).toBe(
+      idempotencyKeyOf(mockFetch.mock.calls[1])
+    );
+    expect(consoleError).toHaveBeenCalled();
+  });
+
+  it.each([
+    ["un objeto vacío", {}],
+    ["un false explícito", { valid: false }],
+    ["un viajeId que no es string", { viajeId: 123 }],
+    ["un viajeId vacío", { viajeId: "  " }],
+  ])("un 200 con %s no valida el QR", async (_caso, body) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const mockFetch = vi.fn().mockResolvedValue(okResponse(body));
+    vi.stubGlobal("fetch", mockFetch);
+
+    const result = await validator.validate(TOKEN, TRIP_ID);
+
+    expect(result).toMatchObject({ valid: false, code: "DEPENDENCY_UNAVAILABLE" });
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("un 200 con JSON inválido no valida el QR y termina en 503", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const mockFetch = vi.fn().mockResolvedValue(invalidJsonResponse());
+    vi.stubGlobal("fetch", mockFetch);
+
+    const result = await validator.validate(TOKEN, TRIP_ID);
+
+    expect(result).toMatchObject({ valid: false, code: "DEPENDENCY_UNAVAILABLE" });
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("si el segundo intento trae un 200 válido, acepta el QR", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const mockFetch = vi
+      .fn()
+      .mockResolvedValueOnce(okResponse({}))
+      .mockResolvedValueOnce(okResponse());
+    vi.stubGlobal("fetch", mockFetch);
+
+    await expect(validator.validate(TOKEN, TRIP_ID)).resolves.toMatchObject({ valid: true });
+    expect(mockFetch).toHaveBeenCalledTimes(2);
   });
 
   it("un 401/403 de M8 es 503 (configuración), no QR inválido", async () => {
