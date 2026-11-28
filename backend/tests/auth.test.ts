@@ -107,10 +107,10 @@ describe("Autenticación: atajos de demo", () => {
 });
 
 describe("Autenticación: token real de Keycloak", () => {
-  it("acepta un token de servicio y usa azp como identidad", async () => {
+  it("acepta un token de servicio y usa azp como identidad y conserva serviceRole", async () => {
     await expect(
       authenticateMiddleware(req({ authorization: `Bearer ${serviceToken()}` }), buildVerifier())
-    ).resolves.toEqual({ sub: "grupo-05", role: "SYSTEM" });
+    ).resolves.toEqual({ sub: "grupo-05", role: "SYSTEM", serviceRole: "solicitud-be" });
   });
 
   it("acepta un token de cliente y usa sub como identidad", async () => {
@@ -211,5 +211,114 @@ describe("Traducción de roles de Keycloak", () => {
     expect(
       mapClaimsToActor({ sub: "x", roles: ["CONDUCTOR", "SERVICIO"], exp: nowSec() + 60 })
     ).toMatchObject({ role: "DRIVER" });
+  });
+
+  it("conserva serviceRole (*-be) incluso si el token también incluye el rol genérico SERVICIO", () => {
+    expect(
+      mapClaimsToActor({ sub: "x", azp: "grupo-01", roles: ["SERVICIO", "clientes-be"], exp: nowSec() + 60 })
+    ).toEqual({ sub: "grupo-01", role: "SYSTEM", serviceRole: "clientes-be" });
+  });
+});
+
+describe("Autorización por módulo (RF-1.4: restricciones por rol *-be)", () => {
+  const sampleCreateInput = {
+    requestId: "11111111-1111-4111-8111-111111111111",
+    clientId: CLIENT_ID,
+    driverId: DRIVER_ID,
+    vehicleId: "22222222-2222-4222-8222-222222222222",
+    vehicleType: "AUTO" as const,
+    originLatitude: -27.45,
+    originLongitude: -58.98,
+    destinationLatitude: -27.46,
+    destinationLongitude: -58.99,
+  };
+
+  it("POST /trips (createTrip) permite a solicitud-be (M5) y rechaza con 403 a otros módulos (*-be)", async () => {
+    const { TripService } = await import("../src/services/trip.service.js");
+    const repoMock = {
+      findByRequestId: async () => null,
+      createTripWithInitialEvent: async (input: any) => ({ ...input, state: "PENDING_ARRIVAL", version: 1 }),
+    } as any;
+    const publisherMock = { publish: () => {} } as any;
+    const service = new TripService(repoMock, publisherMock);
+
+    // M5 (solicitud-be) puede crear viajes
+    const resM5 = await service.createTrip(
+      sampleCreateInput,
+      { sub: "grupo-04", role: "SYSTEM", serviceRole: "solicitud-be" },
+      "corr-1"
+    );
+    expect(resM5.statusCode).toBe(201);
+
+    // Otros módulos (M2, M3, M4, M7, M8, M9) reciben 403 FORBIDDEN
+    for (const forbiddenRole of [
+      "clientes-be",
+      "conductores-be",
+      "ubicacion-be",
+      "tarifas-be",
+      "notificaciones-be",
+      "reservas-be",
+    ]) {
+      await expect(
+        service.createTrip(
+          sampleCreateInput,
+          { sub: "grupo-xx", role: "SYSTEM", serviceRole: forbiddenRole },
+          "corr-1"
+        )
+      ).rejects.toMatchObject({ statusCode: 403, code: "FORBIDDEN" });
+    }
+  });
+
+  it("GET /trips (listTrips) permite a clientes-be por clientId y a conductores-be/ubicacion-be por driverId, rechazando el resto con 403", async () => {
+    const { TripService } = await import("../src/services/trip.service.js");
+    const repoMock = {
+      findSummariesPaginated: async () => ({ items: [], total: 0, page: 1, pageSize: 20 }),
+    } as any;
+    const publisherMock = { publish: () => {} } as any;
+    const service = new TripService(repoMock, publisherMock);
+
+    // M2 (clientes-be) listando por clientId -> OK
+    await expect(
+      service.listTrips(
+        { clientId: CLIENT_ID, page: 1, pageSize: 20 },
+        { sub: "grupo-01", role: "SYSTEM", serviceRole: "clientes-be" }
+      )
+    ).resolves.toMatchObject({ items: [] });
+
+    // M2 (clientes-be) intentando listar por driverId -> 403 FORBIDDEN
+    await expect(
+      service.listTrips(
+        { driverId: DRIVER_ID, page: 1, pageSize: 20 },
+        { sub: "grupo-01", role: "SYSTEM", serviceRole: "clientes-be" }
+      )
+    ).rejects.toMatchObject({ statusCode: 403, code: "FORBIDDEN" });
+
+    // M3 (conductores-be) y M4 (ubicacion-be) listando por driverId -> OK
+    for (const allowedDriverModule of ["conductores-be", "ubicacion-be"]) {
+      await expect(
+        service.listTrips(
+          { driverId: DRIVER_ID, page: 1, pageSize: 20 },
+          { sub: "grupo-02", role: "SYSTEM", serviceRole: allowedDriverModule }
+        )
+      ).resolves.toMatchObject({ items: [] });
+    }
+
+    // M3 intentando listar por clientId -> 403 FORBIDDEN
+    await expect(
+      service.listTrips(
+        { clientId: CLIENT_ID, page: 1, pageSize: 20 },
+        { sub: "grupo-02", role: "SYSTEM", serviceRole: "conductores-be" }
+      )
+    ).rejects.toMatchObject({ statusCode: 403, code: "FORBIDDEN" });
+
+    // M7 (tarifas-be), M8 (notificaciones-be), M5 (solicitud-be) intentando listar historial -> 403 FORBIDDEN
+    for (const otherModule of ["tarifas-be", "notificaciones-be", "solicitud-be", "reservas-be"]) {
+      await expect(
+        service.listTrips(
+          { clientId: CLIENT_ID, page: 1, pageSize: 20 },
+          { sub: "grupo-06", role: "SYSTEM", serviceRole: otherModule }
+        )
+      ).rejects.toMatchObject({ statusCode: 403, code: "FORBIDDEN" });
+    }
   });
 });

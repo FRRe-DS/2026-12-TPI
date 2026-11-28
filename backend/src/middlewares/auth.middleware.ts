@@ -12,6 +12,8 @@ import {
 export interface AuthContext {
   sub: string;
   role: ActorRole;
+  /** Rol específico del módulo en Keycloak (ej. `solicitud-be`, `clientes-be`). Ausente en tokens genéricos de demo. */
+  serviceRole?: string;
 }
 
 /**
@@ -157,7 +159,14 @@ export function mapClaimsToActor(claims: JwtClaims): AuthContext {
     throw new ApiError(401, "UNAUTHENTICATED", "El token JWT no identifica al usuario o servicio.");
   }
 
-  return { sub, role };
+  // Si es cuenta de servicio y el token incluye el rol específico del módulo (*-be), se conserva
+  // para restringir qué módulo puede invocar cada operación (RF-1.4).
+  const serviceRole =
+    role === "SYSTEM"
+      ? rawRoles.find((r) => r.toLowerCase().endsWith("-be"))?.toLowerCase()
+      : undefined;
+
+  return serviceRole ? { sub, role, serviceRole } : { sub, role };
 }
 
 /**

@@ -31,6 +31,13 @@ const parsedNoShowMinutes = Number(process.env.CLIENT_NO_SHOW_MINUTES ?? 5);
 const CLIENT_NO_SHOW_MINUTES =
   Number.isFinite(parsedNoShowMinutes) && parsedNoShowMinutes >= 0 ? parsedNoShowMinutes : 5;
 
+/** Rol de Keycloak de M5 (Despacho), único módulo autorizado a crear viajes (POST /trips, RF-1.4). */
+const CREATE_TRIP_SERVICE_ROLES = new Set(["solicitud-be"]);
+
+/** Roles de Keycloak autorizados a consultar el listado paginado de viajes (GET /trips, RF-2.4 / RF-4.7). */
+const LIST_TRIPS_CLIENT_SERVICE_ROLES = new Set(["clientes-be"]);
+const LIST_TRIPS_DRIVER_SERVICE_ROLES = new Set(["conductores-be", "ubicacion-be"]);
+
 /**
  * CAPA DE LÓGICA DE NEGOCIO (Service Layer)
  * Implementa las reglas de dominio de M6:
@@ -90,11 +97,14 @@ export class TripService {
    */
   async createTrip(input: CreateTripRepoInput, auth: AuthContext, correlationId: string) {
     return measureOperation("CREATE", async () => {
-    if (auth.role !== "SYSTEM") {
+    if (
+      auth.role !== "SYSTEM" ||
+      (auth.serviceRole && !CREATE_TRIP_SERVICE_ROLES.has(auth.serviceRole))
+    ) {
       throw new ApiError(
         403,
         "FORBIDDEN",
-        "Solo el rol SYSTEM (token de servicio de M5) está autorizado para crear viajes."
+        "Solo el rol SYSTEM del módulo de despacho M5 (solicitud-be) está autorizado para crear viajes."
       );
     }
 
@@ -174,6 +184,36 @@ export class TripService {
         "Un servicio debe indicar clientId o driverId para listar viajes.",
         { errors: [{ field: "clientId", message: "se requiere clientId o driverId" }] }
       );
+    }
+
+    // Restricción de permisos por módulo cuando el token incluye un rol *-be de Keycloak (RF-1.4):
+    // - M2 (clientes-be): solo puede listar historial por clientId (RF-2.4).
+    // - M3 (conductores-be) y M4 (ubicacion-be): solo pueden listar historial por driverId (RF-4.7).
+    if (auth.role === "SYSTEM" && auth.serviceRole) {
+      const canListByClient = LIST_TRIPS_CLIENT_SERVICE_ROLES.has(auth.serviceRole);
+      const canListByDriver = LIST_TRIPS_DRIVER_SERVICE_ROLES.has(auth.serviceRole);
+
+      if (!canListByClient && !canListByDriver) {
+        throw new ApiError(
+          403,
+          "FORBIDDEN",
+          `El módulo ${auth.serviceRole} no está autorizado para listar el historial de viajes.`
+        );
+      }
+      if (canListByClient && query.driverId && !query.clientId) {
+        throw new ApiError(
+          403,
+          "FORBIDDEN",
+          "El módulo M2 (clientes-be) solo está autorizado a listar viajes filtrando por clientId."
+        );
+      }
+      if (canListByDriver && query.clientId && !query.driverId) {
+        throw new ApiError(
+          403,
+          "FORBIDDEN",
+          `El módulo ${auth.serviceRole} solo está autorizado a listar viajes filtrando por driverId.`
+        );
+      }
     }
 
     const clientId = auth.role === "CLIENT" ? auth.sub : query.clientId;
