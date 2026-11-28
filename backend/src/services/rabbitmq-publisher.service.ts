@@ -45,7 +45,10 @@ export class RabbitMqPublisher implements EventTransport {
     try {
       const channel = await connection.createConfirmChannel();
       channel.on("error", () => {});
-      channel.on("close", () => void this.close());
+      // Solo si es el canal en uso: el aviso de uno viejo puede llegar cuando ya hay otra conexión.
+      channel.on("close", () => {
+        if (this.channel === channel) void this.close();
+      });
       await channel.assertExchange(this.config.exchange, "topic", { durable: true });
       this.channel = channel;
       return channel;
@@ -72,23 +75,29 @@ export class RabbitMqPublisher implements EventTransport {
         reject(new Error("RabbitMQ no confirmó el mensaje a tiempo"));
       }, this.timeoutMs);
 
-      channel.publish(
-        this.config.exchange,
-        routingKey,
-        Buffer.from(JSON.stringify(event)),
-        {
-          persistent: true,
-          contentType: "application/json",
-          messageId: event.eventId,
-          type: event.eventType,
-          correlationId: event.correlationId,
-        },
-        (err) => {
-          clearTimeout(timer);
-          if (err) reject(err);
-          else resolve();
-        }
-      );
+      try {
+        channel.publish(
+          this.config.exchange,
+          routingKey,
+          Buffer.from(JSON.stringify(event)),
+          {
+            persistent: true,
+            contentType: "application/json",
+            messageId: event.eventId,
+            type: event.eventType,
+            correlationId: event.correlationId,
+          },
+          (err) => {
+            clearTimeout(timer);
+            if (err) reject(err);
+            else resolve();
+          }
+        );
+      } catch (err) {
+        // publish() puede fallar en el momento (canal cerrado): el temporizador no tiene que quedar vivo.
+        clearTimeout(timer);
+        reject(err);
+      }
     });
   }
 

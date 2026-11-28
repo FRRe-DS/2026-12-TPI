@@ -256,7 +256,7 @@ export class TripRepository {
       });
 
       await this.saveToOutbox(tx, input.domainEvent);
-      
+
       return updated;
     });
     if (updated) {

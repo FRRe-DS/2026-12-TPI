@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { prisma } from "./config/database.js";
-import { tripService, outboxDispatcher } from "./config/services.js";
+import { tripService, outboxDispatcher, closeConnections } from "./config/services.js";
 import { handleContractRouter } from "./routes/trip.routes.js";
 import { eventPublisher } from "./services/event-publisher.service.js";
 import { createDemoJwt, isDemoAuthEnabled } from "./middlewares/auth.middleware.js";
@@ -172,7 +172,7 @@ export const server = http.createServer(async (req: http.IncomingMessage, res: h
         { sub: "m5-dispatch-service", role: "SYSTEM" },
         crypto.randomUUID()
       );
-          
+
       return sendJson(res, 201, { message: "Datos de prueba insertados correctamente", previousCount: count });
     }
 
@@ -331,4 +331,18 @@ if (process.env.NODE_ENV !== "test") {
       console.warn("⚠️  RABBITMQ_URL no configurada: los eventos quedan pendientes en la outbox.");
     }
   });
+
+  // Al detener el servidor (Ctrl+C o `docker stop`) se deja de atender y se cierran las conexiones.
+  for (const signal of ["SIGTERM", "SIGINT"] as const) {
+    process.once(signal, () => {
+      console.log(`\n🛑 ${signal}: cerrando el servidor...`);
+      // Si algo no termina de cerrar, se sale igual antes de que Docker fuerce el apagado (10 s).
+      setTimeout(() => process.exit(1), 8000).unref();
+      server.close(() => {
+        closeConnections()
+          .then(() => console.log("✅ Cierre completo."))
+          .catch((err) => console.error("Error al cerrar:", err));
+      });
+    });
+  }
 }

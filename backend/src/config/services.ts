@@ -40,3 +40,10 @@ export const healthService = new HealthService(
     outboxStats: () => outboxRepository.pendingStats(),
   }
 );
+
+/** Apagado ordenado: termina el envío en curso y cierra RabbitMQ y la base. */
+export async function closeConnections(): Promise<void> {
+  await outboxDispatcher?.stop();
+  await rabbitPublisher?.close();
+  await prisma.$disconnect();
+}

@@ -23,5 +23,6 @@ EXPOSE 3006
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
   CMD node -e "fetch('http://localhost:3006/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
-# Aplica las migraciones pendientes y arranca el servidor
-CMD ["sh", "-c", "npx prisma migrate deploy && npm start"]
+# Aplica las migraciones y arranca el servidor. Con "exec", Node recibe el aviso de apagado de Docker.
+# Como ya no se usa "npm start", la version para /health/details se define a mano.
+CMD ["sh", "-c", "npx prisma migrate deploy && export npm_package_version=$(node -p 'require(\"./package.json\").version') && exec node --import tsx src/main.ts"]

@@ -71,6 +71,25 @@ describe("Despachador de la outbox (unitario)", () => {
     expect(outbox.markFailed).toHaveBeenCalledWith(1, "ECONNREFUSED");
   });
 
+  it("stop() espera a que termine el envio en curso", async () => {
+    let confirm!: () => void;
+    transport.publish.mockImplementationOnce(() => new Promise<void>((resolve) => (confirm = resolve)));
+    const dispatcher = new OutboxDispatcher(outbox, transport);
+    dispatcher.start();
+    await vi.waitFor(() => expect(transport.publish).toHaveBeenCalled());
+
+    let stopped = false;
+    const stopping = dispatcher.stop().then(() => {
+      stopped = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(stopped).toBe(false);
+
+    confirm();
+    await stopping;
+    expect(outbox.markPublished).toHaveBeenCalledTimes(2);
+  });
+
   it("sin RABBITMQ_URL no hay configuracion; con ella usa el exchange m6.events", () => {
     expect(loadMessagingConfig({})).toBeUndefined();
     expect(loadMessagingConfig({ RABBITMQ_URL: "  " })).toBeUndefined();

@@ -514,7 +514,7 @@ Si después se quiere correr el backend localmente con `npm run dev` (Opción B)
    | :--- | :--- | :--- |
    | `DATABASE_URL` | (obligatoria) | Conexión a PostgreSQL. |
    | `PORT` | `3006` | Puerto del servidor (RNF-06). |
-   | `RABBITMQ_URL` | desactivada | Dirección del broker (RNF-10). Sin ella los eventos quedan pendientes en la outbox. |
+   | `RABBITMQ_URL` | desactivada (`.env.example` la trae con el broker local) | Dirección del broker (RNF-10). Sin ella los eventos quedan pendientes en la outbox. |
    | `RABBITMQ_EXCHANGE` | `m6.events` | Exchange donde se publican los eventos. |
    | `CLIENT_NO_SHOW_MINUTES` | `5` | Minutos desde el arribo para aceptar `CLIENT_NO_SHOW`. |
    | `M8_API_URL` | desactivada | URL base del módulo M8 para validación de QR (RF-6.4). Si no se indica, usa simulación en memoria. |

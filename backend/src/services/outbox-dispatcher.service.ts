@@ -24,6 +24,7 @@ export class OutboxDispatcher {
   private timer: NodeJS.Timeout | null = null;
   private running = false;
   private failing = false;
+  private currentPass: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly outbox: PendingEvents,
@@ -76,7 +77,7 @@ export class OutboxDispatcher {
   start(): void {
     if (this.running) return;
     this.running = true;
-    void this.tick();
+    this.currentPass = this.tick();
   }
 
   /** La pasada siguiente se programa recién cuando termina la anterior, así nunca se superponen. */
@@ -87,13 +88,17 @@ export class OutboxDispatcher {
       this.reportFailure(describeError(err));
     }
     if (this.running) {
-      this.timer = setTimeout(() => void this.tick(), this.intervalMs);
+      this.timer = setTimeout(() => {
+        this.currentPass = this.tick();
+      }, this.intervalMs);
     }
   }
 
-  stop(): void {
+  /** Deja de programar pasadas y espera a que termine la que esté en curso. */
+  async stop(): Promise<void> {
     this.running = false;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    await this.currentPass;
   }
 }
