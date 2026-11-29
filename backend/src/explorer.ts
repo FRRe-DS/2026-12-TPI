@@ -169,7 +169,7 @@ export const server = http.createServer(async (req: http.IncomingMessage, res: h
           destinationLatitude: -27.4321,
           destinationLongitude: -58.9588,
         },
-        { sub: "m5-dispatch-service", role: "SYSTEM" },
+        { sub: "m5-dispatch-service", role: "SYSTEM", serviceRole: "solicitud-be", isDemo: true },
         crypto.randomUUID()
       );
 
@@ -224,7 +224,7 @@ export const server = http.createServer(async (req: http.IncomingMessage, res: h
           destinationLatitude,
           destinationLongitude,
         },
-        { sub: "m5-dispatch-service", role: "SYSTEM" },
+        { sub: "m5-dispatch-service", role: "SYSTEM", serviceRole: "solicitud-be", isDemo: true },
         crypto.randomUUID()
       );
 
