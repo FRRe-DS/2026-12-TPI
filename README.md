@@ -362,7 +362,7 @@ Hay **un único evento de cancelación**. Quién canceló (`cancelledBy`), el mo
 | `secondsSinceCreation` | integer | Antigüedad del viaje al cancelarse; insumo del cargo de cancelación (RF-7.4). |
 
 ### Dependencias Síncronas Salientes
-* **M8:** validación del token / QR de un solo uso en `POST /trips/{id}/start` delegada en `M8QrValidatorService` mediante `POST /api/v1/documents/qr/verify` (o simulación en memoria si `M8_API_URL` no está definida). Soporta token de servicio configurable (`M8_SERVICE_TOKEN`), timeout (`M8_TIMEOUT_MS`) y reintentos limitados ante fallas de red o `5xx` (RNF-13). Los rechazos de negocio de M8 (`400`, `404`, `410`) se traducen a `422 INVALID_VERIFICATION_CODE` sin reintentar; en cambio, cualquier falla `5xx`, timeout o error de autenticación inter-servicio (`401`/`403`, registrado en log) responde `503 DEPENDENCY_UNAVAILABLE` con cabecera `Retry-After: 5` sin alterar el estado del viaje ni mostrar falsamente al conductor que el QR es inválido.
+* **M8:** validación del token / QR de un solo uso en `POST /trips/{id}/start` delegada en `M8QrValidatorService` mediante el contrato vigente de M8: `POST /api/v1/qr/validaciones` con `{ token, viajeId }` y `Idempotency-Key` obligatorio (derivado de `viajeId` + token, para que un reintento tras un timeout no termine en `409`). La respuesta `200` trae `{ qrId, viajeId, usadoEn }`. Los errores de negocio de M8 (`400`, `404`, `409`, `413`, `415`, `422`) se traducen a `422 INVALID_VERIFICATION_CODE` sin reintentar. `401`/`403` (credencial de servicio inválida), las fallas `5xx`, `408`, `429`, cualquier otro estado no previsto por el contrato, el timeout o un error de red se traducen a `503 DEPENDENCY_UNAVAILABLE` con `Retry-After`, sin alterar el estado del viaje (RNF-13). Ante un `401` se descarta el token de servicio cacheado y se reintenta una vez con uno nuevo. El token de servicio se pide al emisor con `client_credentials` (`AUTH_CLIENT_ID` / `AUTH_CLIENT_SECRET`) y se cachea; `M8_SERVICE_TOKEN` queda solo como atajo de desarrollo. Sin `M8_API_URL` se usa la simulación local en memoria. El claim de rol viaja en `role` de primer nivel (mapper del cliente `grupo-12`), además del arreglo `roles`: el validador de M8 solo lee `roles[0]`, así que no depende del orden. Probado contra el M8 real del Grupo 10 en Docker Compose (ver "Integración con el M8 real").
 * **M1:** validación de la firma RS256 contra el JWKS de Keycloak, más `iss`, `exp` y la traducción de roles (RF-1.4 / RNF-12). Las claves se cachean 10 minutos y se refrescan si aparece un `kid` nuevo; si M1 no responde se devuelve `503` con `Retry-After`.
 
 ---
@@ -374,6 +374,7 @@ Hay **un único evento de cancelación**. Quién canceló (`cancelledBy`), el mo
 | M6 guarda `vehicleType` junto al viaje (copia del dato de M3 al momento de la asignación). | M7 lo necesita para calcular la tarifa sin consultar a M3 en cada cobro (RF-7.1), y queda registrado con qué tipo de vehículo se hizo cada viaje. Es una **instantánea**, no una copia de la tabla de M3: si el vehículo cambia de tipo, los viajes anteriores conservan el valor vigente al asignarse (RNF-05). |
 | Creación idempotente por `requestId` (`UNIQUE`). | Un reintento de M5 devuelve el viaje existente (`200`); el mismo `requestId` con datos distintos devuelve `409` (RNF-09). |
 | `Idempotency-Key` en las acciones, con huella del pedido y respuesta guardada 24 horas. | Un reintento por red caída no repite la acción (por ejemplo, no cancela o finaliza dos veces) y recibe la respuesta original. La clave es por usuario; los errores no se guardan para poder reintentar (RNF-09). |
+| `Idempotency-Key` hacia M8 derivado de `viajeId` + token, no un UUID aleatorio por intento. | M8 devuelve la respuesta guardada sólo si coinciden la clave **y** el cuerpo. Con una clave nueva por intento, un reintento después de un timeout consumiría el QR y un QR válido terminaría en `409`. El contrato de M8 pide `string` de 1 a 255 caracteres (no exige UUID), así que la clave derivada es válida y conserva RNF-09. |
 | Transiciones con actualización condicional: `UPDATE ... WHERE id = ? AND state = <estado esperado>`. | Si la actualización afecta 0 filas, otra petición ya cambió el estado y se responde `409`. Impide doble inicio, doble finalización o cancelación concurrente (RNF-08). |
 | `version` expuesta como `ETag`, con `If-Match` opcional en las acciones. | El cliente puede asegurarse de actuar sobre la versión que vio (`412` si cambió) y evitar descargas repetidas con `If-None-Match` (RNF-08). |
 | Transición e inserción en `TripEventHistory` dentro de la misma transacción. | El historial nunca queda desfasado del estado vigente (RF-6.8). |
@@ -398,7 +399,7 @@ Hay **un único evento de cancelación**. Quién canceló (`cancelledBy`), el mo
 | Roles de usuario en el realm de la cátedra | El realm solo define roles de módulo (`*-be`); no existen `CLIENTE`, `CONDUCTOR` ni `OPERADOR`, y no hay usuarios con esos roles | Sin eso no se puede probar un inicio de viaje con cliente y conductor reales; depende de M1 / la cátedra (RF-1.3 / RNF-12) |
 | Permisos por módulo | Cualquier rol `*-be` se trata como `SYSTEM`; falta restringir por operación (por ejemplo, solo `solicitud-be` de M5 crea viajes) | Endurecer la autorización por operación (RF-1.4) |
 | Realm no compartido con la cátedra | El `docker-compose.yml` levanta un Keycloak propio en `localhost:8081` con un realm derivado (roles y usuarios de desarrollo), porque el de la cátedra no tiene roles de usuario | Si la cátedra o M1 publican esos roles en el realm compartido, migrar y apuntar `AUTH_ISSUER` / `AUTH_JWKS_URI` a esa instancia (RNF-04 / RNF-18) |
-| Validación del QR contra M8 | `M8QrValidatorService` implementa la llamada HTTP oficial a M8 (`POST /api/v1/documents/qr/verify`) con quemado atómico garantizado por M8 (Redis con TTL y 410 Gone). En modo local/desarrollo sin M8, la simulación usa un cache en memoria | En modo local sin M8, los tokens consumidos en memoria se pierden al reiniciar; en producción, M8 es la fuente de verdad. Queda a coordinar con M8 (Grupo 10) si `/documents/qr/verify` es idempotente ante reintentos por timeout para el mismo `(tripId, token)` (RF-6.4 / RNF-09 / RNF-13) |
+| Validación del QR contra M8 | Probado contra el M8 real del Grupo 10 (Docker Compose) el 2026-11-28: inicio válido, replay del `Idempotency-Key`, `404/409/422` y `503` con M8 caído (ver "Integración con el M8 real") | Falta una instancia compartida o publicada y confirmar con el **Grupo 7** (el otro M8) que su validador también acepta el rol `SERVICIO` en `role` de primer nivel (RF-6.4 / RNF-09 / RNF-13) |
 | Acuerdo de mensajería con el Grupo 5 | Exchange, routing keys, formato y broker compartido siguen la convención del contrato, sin acuerdo cerrado | Puede haber que cambiar `backend/src/config/messaging.ts` (RNF-10) |
 | Colas de los consumidores | M6 no crea las colas; un evento sin cola que lo reciba se descarta y queda marcado como enviado | No conectar a un broker compartido hasta que las colas existan |
 | Una sola instancia | El despachador no reparte los pendientes entre procesos | Con varias instancias habría envíos repetidos |
@@ -517,11 +518,14 @@ Si después se quiere correr el backend localmente con `npm run dev` (Opción B)
    | `RABBITMQ_URL` | desactivada (`.env.example` la trae con el broker local) | Dirección del broker (RNF-10). Sin ella los eventos quedan pendientes en la outbox. |
    | `RABBITMQ_EXCHANGE` | `m6.events` | Exchange donde se publican los eventos. |
    | `CLIENT_NO_SHOW_MINUTES` | `5` | Minutos desde el arribo para aceptar `CLIENT_NO_SHOW`. |
-   | `M8_API_URL` | desactivada | URL base del módulo M8 para validación de QR (RF-6.4). Si no se indica, usa simulación en memoria. |
-   | `M8_TIMEOUT_MS` | `3000` | Timeout en milisegundos para la llamada de validación contra M8 (RNF-13). |
-   | `M8_SERVICE_TOKEN` | `SYSTEM` | Token de autorización de servicio a servicio (`Authorization: Bearer <token>`) enviado a M8 (RNF-06). |
-   | `M8_MAX_RETRIES` | `1` | Cantidad de reintentos ante fallas transitorias de red o HTTP 503/504 de M8 (RNF-13). |
-   | `M8_RETRY_DELAY_MS` | `150` | Espera en milisegundos entre reintentos contra M8. |
+   | `M8_API_URL` | desactivada | URL base de M8 (sin `/api/v1`). Si no se indica, usa simulación en memoria. |
+   | `M8_TIMEOUT_MS` | `3000` | Timeout por intento contra M8 (RNF-13). |
+   | `M8_MAX_RETRIES` | `1` | Reintentos ante fallas transitorias de red, `408`, `429` o `5xx`. |
+   | `M8_RETRY_DELAY_MS` | `150` | Espera en milisegundos entre reintentos. |
+   | `M8_SERVICE_TOKEN` | vacío | Atajo de desarrollo: fuerza un token fijo hacia M8. En integración real se usa `client_credentials`. |
+   | `AUTH_CLIENT_ID` | vacío | Cliente de M6 para pedir el token de servicio (por ejemplo `grupo-12`). |
+   | `AUTH_CLIENT_SECRET` | vacío | Secreto de ese cliente. Sin esto, el QR contra un M8 real responde `503`. |
+   | `AUTH_TOKEN_URL` | derivada del JWKS | Endpoint de token del emisor. En el compose apunta a `keycloak:8080`. |
    | `RATE_LIMIT_USER_PER_MIN` | `120` | Pedidos por minuto para usuarios. |
    | `RATE_LIMIT_SERVICE_PER_MIN` | `1200` | Pedidos por minuto para servicios (`SYSTEM`). |
    | `ENABLE_DEMO_AUTH` | desactivado | Habilita los atajos de demo (`Bearer SYSTEM`, `X-Actor-Role`, `/api/demo-tokens`). Solo desarrollo. |
@@ -613,6 +617,61 @@ Cada requisito funcional tiene su propio test, con el nombre `rf-6.x-...`. Todos
 * **Unitario:** la máquina de estados completa (5 estados × 5 destinos × 4 roles): las 10 transiciones permitidas, las 14 rechazadas por rol (`403`) y las 76 ilegales (`409`); los estados terminales, el rol `SYSTEM`, `getAllowedTransitions` y que los estados coincidan con el contrato (`openapi.yaml`) y con el enum de Prisma.
 * **Integración:** lo mismo por HTTP con la base real: el ciclo completo, cada acción (`arrived`, `start`, `complete`, `cancel`) desde cada estado, quién puede ejecutarla, que un rechazo no cambie el estado ni deje historial ni eventos, el `404` de viaje inexistente y la concurrencia de dos `arrived` simultáneos.
 * **Lo que no cubre, a propósito:** el QR (RF-6.4), el cierre del viaje (RF-6.5), los motivos de cancelación (RF-6.6 y RF-6.7) y la forma del historial (RF-6.8), que tienen su propio test.
+
+### Integración con el M8 real
+
+Esta prueba **no** corre en CI: necesita el M8 de otro grupo levantado (Docker Compose del repositorio `FRRe-DS/2026-10-TPI`, el M8 del Consorcio 2). Se hizo el **2026-11-28** contra su `main`, con su backend en `http://localhost:3000` y M6 fuera de Docker en `http://localhost:3007` con `M8_API_URL=http://localhost:3000`, `AUTH_ISSUER=http://localhost:8081/realms/ds-2026-realm`, `AUTH_CLIENT_ID=grupo-12`, `AUTH_CLIENT_SECRET=<secreto del cliente>` y `ENABLE_DEMO_AUTH=true`.
+
+```powershell
+# 1. Dependencias de M6 (desde la raíz del repo M6)
+#    No levantar el rabbitmq de M6: el del G10 usa los mismos puertos 5672/15672.
+docker compose up -d db keycloak-db keycloak
+cd backend
+npm install
+npx prisma migrate deploy
+npx prisma generate
+
+# 2. M8 del Grupo 10 (en su repo clonado)
+docker compose up -d --build postgres redis rabbitmq mailpit backend
+
+# 3. M6 en otra terminal (desde backend/)
+$env:PORT='3007'
+$env:M8_API_URL='http://localhost:3000'
+$env:AUTH_ISSUER='http://localhost:8081/realms/ds-2026-realm'
+$env:AUTH_CLIENT_ID='grupo-12'
+$env:AUTH_CLIENT_SECRET='<secreto del cliente grupo-12>'
+$env:ENABLE_DEMO_AUTH='true'
+npm run dev
+
+# 4. Crear el viaje y el QR
+#    POST http://localhost:3007/trips            (X-Actor-Role: SYSTEM)
+#    POST http://localhost:3007/trips/{id}/arrived (X-Actor-Role: DRIVER, X-Actor-Id: <driverId>)
+#    POST http://localhost:3000/api/v1/viajes/{id}/qr
+#      Authorization: Bearer <token client_credentials de grupo-12>, body {"clienteId":"<clientId>"}
+
+# 5. Iniciar el viaje (M6 valida con M8)
+#    POST http://localhost:3007/trips/{id}/start
+#      X-Actor-Role: DRIVER, X-Actor-Id: <driverId>, body {"verificationToken":"<token del QR>"}
+```
+
+> Si el Keycloak de M6 ya se había levantado antes de agregar el rol `SERVICIO` al realm, hay que recrear su volumen (o borrar solo la base de Keycloak) para que tome el realm nuevo. `docker compose down -v` también borra la base de viajes.
+
+Resultado: **todas las verificaciones en verde**.
+
+| Caso | Resultado |
+| :--- | :--- |
+| Inicio válido (M8 `200` con `{ qrId, viajeId, usadoEn }`) | `200 IN_PROGRESS`, con historial y `qrVerifiedWithM8: true` |
+| Replay con la misma `Idempotency-Key` y el mismo cuerpo | `200` con el **mismo `qrId`** (no lo consume dos veces) |
+| Misma clave, cuerpo distinto | `422` de M8 (no ocurre en M6: la clave se deriva del cuerpo) |
+| Clave nueva sobre un QR ya usado | `409 /errores/qr-usado` → M6 `422 INVALID_VERIFICATION_CODE` |
+| QR reemplazado por uno más nuevo | `409 /errores/qr-reemplazado` → M6 `422` |
+| QR expirado por TTL | `422 /errores/qr-expirado` → M6 `422` |
+| QR de otro `viajeId` | `422 /errores/qr-viaje-invalido` → M6 `422` |
+| Token inexistente | `404` → M6 `422` |
+| M8 caído | M6 `503 DEPENDENCY_UNAVAILABLE` con `Retry-After: 5`, sin cambiar el estado |
+| M8 recuperado, mismo QR | `200 IN_PROGRESS` (el reintento sigue siendo válido) |
+
+Lo que depende de nosotros y quedó confirmado: el endpoint con prefijo `/api/v1`, el body `{ token, viajeId }`, la `Idempotency-Key` derivada como `string` (el contrato de M8 acepta 1 a 255 caracteres, no exige UUID), el token `client_credentials` de `grupo-12` con rol `SERVICIO` y la traducción de errores de M8 a nuestro catálogo.
 
 
 ### Probar la API desde la terminal
