@@ -36,7 +36,19 @@ const CREATE_TRIP_SERVICE_ROLES = new Set(["solicitud-be"]);
 
 /** Roles de Keycloak autorizados a consultar el listado paginado de viajes (GET /trips, RF-2.4 / RF-4.7). */
 const LIST_TRIPS_CLIENT_SERVICE_ROLES = new Set(["clientes-be"]);
-const LIST_TRIPS_DRIVER_SERVICE_ROLES = new Set(["conductores-be", "ubicacion-be"]);
+const LIST_TRIPS_DRIVER_SERVICE_ROLES = new Set(["ubicacion-be"]);
+
+/**
+ * Evalúa si un actor de servicio (`SYSTEM`) posee alguno de los roles `*-be` permitidos.
+ * Regla default-deny: un token real sin `serviceRole` autorizado se rechaza; solo se permite
+ * sin `serviceRole` cuando `auth.isDemo === true` (atajos de desarrollo con `ENABLE_DEMO_AUTH=true`).
+ */
+function hasAllowedServiceRole(auth: AuthContext, allowedRoles: Set<string>): boolean {
+  if (auth.role !== "SYSTEM") return false;
+  if (auth.isDemo === true) return true;
+  const roles = auth.serviceRoles ?? (auth.serviceRole ? [auth.serviceRole] : []);
+  return roles.some((r) => allowedRoles.has(r));
+}
 
 /**
  * CAPA DE LÓGICA DE NEGOCIO (Service Layer)
@@ -97,10 +109,7 @@ export class TripService {
    */
   async createTrip(input: CreateTripRepoInput, auth: AuthContext, correlationId: string) {
     return measureOperation("CREATE", async () => {
-    if (
-      auth.role !== "SYSTEM" ||
-      (auth.serviceRole && !CREATE_TRIP_SERVICE_ROLES.has(auth.serviceRole))
-    ) {
+    if (!hasAllowedServiceRole(auth, CREATE_TRIP_SERVICE_ROLES)) {
       throw new ApiError(
         403,
         "FORBIDDEN",
@@ -186,32 +195,33 @@ export class TripService {
       );
     }
 
-    // Restricción de permisos por módulo cuando el token incluye un rol *-be de Keycloak (RF-1.4):
+    // Restricción de permisos por módulo con regla default-deny (RF-1.4):
     // - M2 (clientes-be): solo puede listar historial por clientId (RF-2.4).
-    // - M3 (conductores-be) y M4 (ubicacion-be): solo pueden listar historial por driverId (RF-4.7).
-    if (auth.role === "SYSTEM" && auth.serviceRole) {
-      const canListByClient = LIST_TRIPS_CLIENT_SERVICE_ROLES.has(auth.serviceRole);
-      const canListByDriver = LIST_TRIPS_DRIVER_SERVICE_ROLES.has(auth.serviceRole);
+    // - M4 (ubicacion-be): solo puede listar historial por driverId (RF-4.7).
+    // - Un token real de SYSTEM sin rol *-be autorizado (ej. solo SERVICIO o viajes-be) recibe 403.
+    if (auth.role === "SYSTEM" && !auth.isDemo) {
+      const canListByClient = hasAllowedServiceRole(auth, LIST_TRIPS_CLIENT_SERVICE_ROLES);
+      const canListByDriver = hasAllowedServiceRole(auth, LIST_TRIPS_DRIVER_SERVICE_ROLES);
 
       if (!canListByClient && !canListByDriver) {
         throw new ApiError(
           403,
           "FORBIDDEN",
-          `El módulo ${auth.serviceRole} no está autorizado para listar el historial de viajes.`
+          `El módulo ${auth.serviceRole ?? "sin rol -be"} no está autorizado para listar el historial de viajes.`
         );
       }
-      if (canListByClient && query.driverId && !query.clientId) {
+      if (canListByClient && !canListByDriver && query.driverId && !query.clientId) {
         throw new ApiError(
           403,
           "FORBIDDEN",
           "El módulo M2 (clientes-be) solo está autorizado a listar viajes filtrando por clientId."
         );
       }
-      if (canListByDriver && query.clientId && !query.driverId) {
+      if (canListByDriver && !canListByClient && query.clientId && !query.driverId) {
         throw new ApiError(
           403,
           "FORBIDDEN",
-          `El módulo ${auth.serviceRole} solo está autorizado a listar viajes filtrando por driverId.`
+          "El módulo M4 (ubicacion-be) solo está autorizado a listar viajes filtrando por driverId."
         );
       }
     }

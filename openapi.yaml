@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: M6 - Viajes y Ciclo de Vida
-  version: 2.0.0
+  version: 2.1.0
   summary: Ciclo de vida del viaje, desde la asignación hasta la finalización o cancelación.
   description: |
     Contrato del módulo M6 (Grupos 5 y 12). Cubre RF-6.1 a RF-6.8.
@@ -21,7 +21,8 @@ info:
       servicio la identidad es `azp` (el cliente que llama).
       Se aceptan tanto los nombres canónicos (`CLIENT`, `DRIVER`, `OPERATOR`, `SYSTEM`) como sus alias
       emitidos por M1 (`CLIENTE` → `CLIENT`, `CONDUCTOR` → `DRIVER`, `OPERADOR` → `OPERATOR`,
-      `SERVICIO` / `SERVICE` → `SYSTEM` para llamadas entre módulos).
+      y los roles de módulo `*-be` → `SYSTEM` conservando el rol del módulo para autorizar cada operación:
+      `solicitud-be` de M5 en `POST /trips`, `clientes-be` de M2 y `ubicacion-be` de M4 en `GET /trips`).
     - Errores: siempre `application/problem+json` (RFC 9457) con un `code` estable.
     - Concurrencia: cada viaje expone su versión como `ETag`. Las acciones aceptan `If-Match`
       opcional; si la versión no coincide se responde `412`.
@@ -100,7 +101,7 @@ paths:
         (`REQUEST_ID_CONFLICT`). Una solicitud tiene un único viaje: para volver a despachar tras una
         cancelación, M5 debe usar un `requestId` nuevo.
 
-        **Roles permitidos:** `SYSTEM` (M5).
+        **Roles permitidos:** `SYSTEM` con rol `solicitud-be` (M5). Otro módulo recibe `403 FORBIDDEN`.
       x-allowed-roles: [SYSTEM]
       parameters:
         - $ref: '#/components/parameters/CorrelationId'
@@ -164,15 +165,17 @@ paths:
       operationId: listTrips
       summary: Historial resumido de viajes
       description: |
-        Lista paginada de viajes, del más reciente al más antiguo. Es la API que usa **M2** para
-        el historial del cliente (RF-2.4), en lugar de acceder a la base de M6.
+        Lista paginada de viajes, del más reciente al más antiguo. Es la API que usan **M2** para
+        el historial del cliente (RF-2.4) y **M4** para el historial del conductor (RF-4.7), en lugar
+        de acceder a la base de M6.
 
         **Roles permitidos y filtros efectivos:**
         - `CLIENT`: sólo sus viajes (se ignora `clientId` y se usa el del token).
         - `DRIVER`: sólo sus viajes (se ignora `driverId` y se usa el del token).
         - `OPERATOR`: todos, con los filtros que indique.
-        - `SYSTEM`: debe indicar `clientId` o `driverId`; sin ninguno de los dos responde
-          `400 VALIDATION` (un servicio no puede listar viajes de todos los clientes).
+        - `SYSTEM`: sólo `clientes-be` (M2, indicando `clientId`) y `ubicacion-be` (M4, indicando
+          `driverId`). Sin `clientId` ni `driverId` responde `400 VALIDATION`; otro módulo o filtro
+          cruzado responde `403 FORBIDDEN`.
       x-allowed-roles: [CLIENT, DRIVER, OPERATOR, SYSTEM]
       parameters:
         - $ref: '#/components/parameters/CorrelationId'

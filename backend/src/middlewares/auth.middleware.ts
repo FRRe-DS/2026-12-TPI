@@ -12,8 +12,12 @@ import {
 export interface AuthContext {
   sub: string;
   role: ActorRole;
-  /** Rol específico del módulo en Keycloak (ej. `solicitud-be`, `clientes-be`). Ausente en tokens genéricos de demo. */
+  /** Rol específico del módulo en Keycloak (ej. `solicitud-be`, `clientes-be`). */
   serviceRole?: string;
+  /** Todos los roles `*-be` presentes en el token, sin depender del orden. */
+  serviceRoles?: string[];
+  /** `true` únicamente cuando el contexto proviene de un atajo de demo (`ENABLE_DEMO_AUTH=true`). */
+  isDemo?: boolean;
 }
 
 /**
@@ -103,7 +107,10 @@ function collectRawRoles(claims: JwtClaims): string[] {
  * cuentas de servicio; cualquiera de esos se trata como `SYSTEM`. Si además hay
  * un rol de usuario (`CLIENTE`, `CONDUCTOR`, `OPERADOR`), ese tiene prioridad.
  */
-export function mapClaimsToActor(claims: JwtClaims): AuthContext {
+export function mapClaimsToActor(
+  claims: JwtClaims,
+  options?: { isDemo?: boolean }
+): AuthContext {
   const rawRoles = collectRawRoles(claims);
 
   let role: ActorRole | null = null;
@@ -159,14 +166,30 @@ export function mapClaimsToActor(claims: JwtClaims): AuthContext {
     throw new ApiError(401, "UNAUTHENTICATED", "El token JWT no identifica al usuario o servicio.");
   }
 
-  // Si es cuenta de servicio y el token incluye el rol específico del módulo (*-be), se conserva
-  // para restringir qué módulo puede invocar cada operación (RF-1.4).
-  const serviceRole =
+  // Si es cuenta de servicio, se conservan todos los roles *-be emitidos por Keycloak (sin depender
+  // del orden en el array) para autorizar por operación con regla default-deny (RF-1.4).
+  const moduleRoles =
     role === "SYSTEM"
-      ? rawRoles.find((r) => r.toLowerCase().endsWith("-be"))?.toLowerCase()
-      : undefined;
+      ? Array.from(
+          new Set(
+            rawRoles
+              .filter((r) => r.toLowerCase().endsWith("-be"))
+              .map((r) => r.toLowerCase())
+          )
+        )
+      : [];
 
-  return serviceRole ? { sub, role, serviceRole } : { sub, role };
+  const result: AuthContext = { sub, role };
+  if (moduleRoles.length > 0) {
+    result.serviceRole = moduleRoles[0];
+    if (moduleRoles.length > 1) {
+      result.serviceRoles = moduleRoles;
+    }
+  }
+  if (options?.isDemo && role === "SYSTEM") {
+    result.isDemo = true;
+  }
+  return result;
 }
 
 /**
@@ -197,6 +220,7 @@ export async function authenticateMiddleware(
       return {
         sub: fallbackSub || "00000000-0000-4000-8000-000000000000",
         role: mapped,
+        ...(mapped === "SYSTEM" ? { isDemo: true } : {}),
       };
     }
   }
@@ -221,13 +245,18 @@ export async function authenticateMiddleware(
       return {
         sub: fallbackSub || "00000000-0000-4000-8000-000000000000",
         role: directRole,
+        ...(directRole === "SYSTEM" ? { isDemo: true } : {}),
       };
     }
     if (token.includes(":")) {
       const [r, id] = token.split(":");
       const mapped = r ? aliasToRole(r) : undefined;
       if (mapped && id) {
-        return { sub: id.trim(), role: mapped };
+        return {
+          sub: id.trim(),
+          role: mapped,
+          ...(mapped === "SYSTEM" ? { isDemo: true } : {}),
+        };
       }
     }
   }
@@ -251,7 +280,7 @@ export async function authenticateMiddleware(
       );
     }
 
-    return mapClaimsToActor(claims);
+    return mapClaimsToActor(claims, { isDemo: true });
   }
 
   try {
