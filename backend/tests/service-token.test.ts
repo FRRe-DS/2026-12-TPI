@@ -62,6 +62,21 @@ describe("ClientCredentialsTokenProvider", () => {
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 
+  it("invalidate descarta el token cacheado y pide uno nuevo", async () => {
+    const mockFetch = vi
+      .fn()
+      .mockResolvedValueOnce(tokenResponse({ access_token: "jwt-viejo", expires_in: 300 }))
+      .mockResolvedValueOnce(tokenResponse({ access_token: "jwt-nuevo", expires_in: 300 }));
+    vi.stubGlobal("fetch", mockFetch);
+
+    const provider = new ClientCredentialsTokenProvider(OPTIONS);
+    await expect(provider.getToken()).resolves.toBe("jwt-viejo");
+    provider.invalidate();
+    await expect(provider.getToken()).resolves.toBe("jwt-nuevo");
+
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
   it("vuelve a pedir el token cuando está por vencer", async () => {
     const mockFetch = vi
       .fn()

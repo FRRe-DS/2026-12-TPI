@@ -149,7 +149,7 @@ git commit -m "feat(trips): bloque N - <tema>" `
 
 Si la tarea toca alguna de estas, marcala como decision pendiente, explica las opciones y recorda que hay que acordarla con el grupo y documentarla en el README (RNF-20):
 
-1. Quien valida el QR de inicio del viaje: M6 o M8, que lo genera.
+1. Quien valida el QR de inicio del viaje: M6 o M8, que lo genera. #resuelta: M8 lo genera y lo valida consumiendolo de forma atomica; M6 lo delega por API (`POST /api/v1/qr/validaciones`) desde `POST /trips/{id}/start` y nunca guarda el QR (RF-6.4 / RF-8.3 / RNF-05).
 2. Si se puede cancelar un viaje ya iniciado. #resuelta
 3. Si el operador puede cancelar viajes. #resuelta
 4. Si se guardan origen y destino como copia (instantanea) en M6, y con que justificacion.

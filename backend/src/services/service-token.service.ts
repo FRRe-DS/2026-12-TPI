@@ -8,6 +8,11 @@
 export interface TokenProvider {
   /** Devuelve el token o `undefined` si no hay credenciales configuradas. */
   getToken(): Promise<string | undefined>;
+  /**
+   * Descarta el token cacheado. Se usa cuando el consumidor responde `401`:
+   * el token puede haber sido revocado o rotado y conviene pedir uno nuevo.
+   */
+  invalidate?(): void;
 }
 
 /** No se pudo obtener el token (configuración, red o respuesta del emisor). */
@@ -54,6 +59,14 @@ export class ClientCredentialsTokenProvider implements TokenProvider {
       });
     }
     return this.inFlight;
+  }
+
+  /**
+   * Descarta el token cacheado para que la próxima llamada pida uno nuevo.
+   * No cancela un pedido en curso: si lo hay, su resultado se guarda igual.
+   */
+  invalidate(): void {
+    this.cached = null;
   }
 
   private async requestToken(): Promise<string> {

@@ -130,6 +130,8 @@ export class M8QrValidatorService {
     const endpoint = this.buildEndpoint();
     const idempotencyKey = buildIdempotencyKey(tripId, verificationToken);
 
+    // El token de servicio se cachea; si M8 responde 401, se descarta y se
+    // vuelve a pedir antes del reintento (RNF-13).
     let serviceToken: string | undefined;
     try {
       serviceToken = await this.resolveServiceToken();
@@ -166,8 +168,24 @@ export class M8QrValidatorService {
           signal: controller.signal,
         });
 
-        // Configuración de servicio a servicio: no es culpa del pasajero (RNF-19).
+        // Error de autenticación entre servicios: no es culpa del pasajero (RNF-19).
         if (response.status === 401 || response.status === 403) {
+          // Un 401 puede ser un token revocado o rotado: se descarta el cacheado
+          // y se reintenta una vez con uno nuevo. Un 403 es de rol y no mejora.
+          if (response.status === 401 && attempt < attempts && this.tokenProvider?.invalidate) {
+            this.tokenProvider.invalidate();
+            console.error(
+              "[M8QrValidatorService] M8 rechazó el token de servicio (401); se descarta el cacheado y se reintenta con uno nuevo."
+            );
+
+            const refreshed = await this.resolveServiceToken().catch(() => undefined);
+            if (refreshed) {
+              serviceToken = refreshed;
+              await this.sleep(this.retryDelayMs);
+              continue;
+            }
+          }
+
           console.error(
             `[M8QrValidatorService] Error HTTP ${response.status} al autenticar contra M8 (${endpoint}). Verifique el token de servicio de M6.`
           );
@@ -204,28 +222,41 @@ export class M8QrValidatorService {
           };
         }
 
+        // Un estado que el contrato de M8 no define no se informa como "QR inválido":
+        // es un problema de integración. Se reintenta y, si persiste, es 503 (RNF-13).
         if (!response.ok) {
-          return {
-            valid: false,
-            code: "INVALID_VERIFICATION_CODE",
-            message: "El código QR fue rechazado por el módulo M8.",
-          };
+          const failure = this.unavailable(
+            `M8 respondió un estado inesperado (HTTP ${response.status}) al validar el QR.`
+          );
+          console.error(
+            `[M8QrValidatorService] Estado inesperado de M8 (HTTP ${response.status}) al validar el QR.`
+          );
+          lastFailure = failure;
+
+          if (attempt < attempts) {
+            await this.sleep(this.retryDelayMs);
+            continue;
+          }
+          return failure;
         }
 
-        // 200: el QR quedó consumido en M8. Se devuelve { qrId, viajeId, usadoEn }.
-        // Un 200 con un cuerpo inesperado no se acepta: se reintenta con la misma
+        // 2xx: el QR quedó consumido en M8. Se devuelve { qrId, viajeId, usadoEn }.
+        // Un 2xx con un cuerpo inesperado no se acepta: se reintenta con la misma
         // Idempotency-Key y, si persiste, se responde 503 (RNF-13).
         const data: unknown = await response.json().catch(() => null);
-        const viajeId =
+        const rawViajeId =
           data !== null && typeof data === "object" && "viajeId" in data
             ? (data as { viajeId?: unknown }).viajeId
             : undefined;
+        const viajeId = typeof rawViajeId === "string" ? rawViajeId.trim() : undefined;
 
-        if (typeof viajeId !== "string" || viajeId.trim() === "") {
+        if (!viajeId) {
           const failure = this.unavailable(
             "M8 devolvió una respuesta inválida al validar el QR."
           );
-          console.error("[M8QrValidatorService] M8 respondió 200 sin un viajeId válido.");
+          console.error(
+            `[M8QrValidatorService] M8 respondió ${response.status} sin un viajeId válido.`
+          );
           lastFailure = failure;
 
           if (attempt < attempts) {

@@ -249,6 +249,79 @@ describe("M8QrValidatorService - contrato vigente de M8 (POST /api/v1/qr/validac
     expect(consoleError).toHaveBeenCalledWith(expect.stringMatching(/401.*token de servicio/i));
   });
 
+  it("un 401 descarta el token cacheado y reintenta con uno nuevo", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const invalidate = vi.fn();
+    const tokenProvider: TokenProvider = {
+      getToken: vi.fn().mockResolvedValueOnce("token-viejo").mockResolvedValueOnce("token-nuevo"),
+      invalidate,
+    };
+    const withProvider = new M8QrValidatorService(M8_URL, 500, undefined, 1, 10, tokenProvider);
+    const mockFetch = vi
+      .fn()
+      .mockResolvedValueOnce(errorResponse(401))
+      .mockResolvedValueOnce(okResponse());
+    vi.stubGlobal("fetch", mockFetch);
+
+    await expect(withProvider.validate(TOKEN, TRIP_ID)).resolves.toMatchObject({ valid: true });
+
+    expect(invalidate).toHaveBeenCalledTimes(1);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    const second = mockFetch.mock.calls[1]![1] as { headers: Record<string, string> };
+    expect(second.headers.Authorization).toBe("Bearer token-nuevo");
+    expect(idempotencyKeyOf(mockFetch.mock.calls[0])).toBe(
+      idempotencyKeyOf(mockFetch.mock.calls[1])
+    );
+  });
+
+  it("un 401 persistente termina en 503 tras un solo reintento", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const tokenProvider: TokenProvider = {
+      getToken: vi.fn().mockResolvedValue("token"),
+      invalidate: vi.fn(),
+    };
+    const withProvider = new M8QrValidatorService(M8_URL, 500, undefined, 1, 10, tokenProvider);
+    const mockFetch = vi.fn().mockResolvedValue(errorResponse(401));
+    vi.stubGlobal("fetch", mockFetch);
+
+    const result = await withProvider.validate(TOKEN, TRIP_ID);
+
+    expect(result).toMatchObject({ valid: false, code: "DEPENDENCY_UNAVAILABLE" });
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("un 403 no invalida el token ni reintenta", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const invalidate = vi.fn();
+    const tokenProvider: TokenProvider = {
+      getToken: vi.fn().mockResolvedValue("token"),
+      invalidate,
+    };
+    const withProvider = new M8QrValidatorService(M8_URL, 500, undefined, 1, 10, tokenProvider);
+    const mockFetch = vi.fn().mockResolvedValue(errorResponse(403));
+    vi.stubGlobal("fetch", mockFetch);
+
+    const result = await withProvider.validate(TOKEN, TRIP_ID);
+
+    expect(result).toMatchObject({ valid: false, code: "DEPENDENCY_UNAVAILABLE" });
+    expect(invalidate).not.toHaveBeenCalled();
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([405, 410])(
+    "un estado fuera del contrato (%i) es 503 tras reintentar, no QR inválido",
+    async (status) => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const mockFetch = vi.fn().mockResolvedValue(errorResponse(status));
+      vi.stubGlobal("fetch", mockFetch);
+
+      const result = await validator.validate(TOKEN, TRIP_ID);
+
+      expect(result).toMatchObject({ valid: false, code: "DEPENDENCY_UNAVAILABLE" });
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+    }
+  );
+
   it("reintenta ante 5xx y devuelve 503 con Retry-After al agotar los intentos", async () => {
     const mockFetch = vi.fn().mockResolvedValue(
       errorResponse(503, {}, new Headers({ "retry-after": "10" }))
