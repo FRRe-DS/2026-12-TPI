@@ -25,8 +25,12 @@ const UN_TRIP = {
   version: 3,
 };
 
-function auth(role: AuthContext["role"], sub: string): AuthContext {
-  return { role, sub };
+function auth(
+  role: AuthContext["role"],
+  sub: string,
+  extra: Partial<AuthContext> = {}
+): AuthContext {
+  return { role, sub, ...extra };
 }
 
 describe("RF-6.2: consulta de estado del viaje (unitario)", () => {
@@ -66,12 +70,44 @@ describe("RF-6.2: consulta de estado del viaje (unitario)", () => {
       expect(result).toBe(UN_TRIP);
     });
 
-    it("el servicio SYSTEM (M5, M2, M4) obtiene el viaje", async () => {
+    it("M2 (clientes-be) obtiene el viaje", async () => {
       findById.mockResolvedValue(UN_TRIP);
 
-      const result = await service.getTripById(TRIP_ID, auth("SYSTEM", OTHER_ID));
+      const result = await service.getTripById(
+        TRIP_ID,
+        auth("SYSTEM", OTHER_ID, { serviceRole: "clientes-be" })
+      );
 
       expect(result).toBe(UN_TRIP);
+    });
+
+    it("el atajo de demo SYSTEM obtiene el viaje", async () => {
+      findById.mockResolvedValue(UN_TRIP);
+
+      const result = await service.getTripById(
+        TRIP_ID,
+        auth("SYSTEM", OTHER_ID, { serviceRole: "solicitud-be", isDemo: true })
+      );
+
+      expect(result).toBe(UN_TRIP);
+    });
+  });
+
+  describe("módulos no autorizados: 403 FORBIDDEN", () => {
+    it.each([
+      ["M5 (solicitud-be)", { serviceRole: "solicitud-be" }],
+      ["M4 (ubicacion-be)", { serviceRole: "ubicacion-be" }],
+      ["M6 (viajes-be)", { serviceRole: "viajes-be" }],
+      ["un token solo SERVICIO", {}],
+    ] as const)("%s no puede consultar un viaje puntual", async (_nombre, extra) => {
+      findById.mockResolvedValue(UN_TRIP);
+
+      await expect(
+        service.getTripById(TRIP_ID, auth("SYSTEM", OTHER_ID, extra))
+      ).rejects.toMatchObject({
+        statusCode: 403,
+        code: "FORBIDDEN",
+      });
     });
   });
 

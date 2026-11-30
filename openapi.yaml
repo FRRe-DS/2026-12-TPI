@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: M6 - Viajes y Ciclo de Vida
-  version: 3.0.0
+  version: 4.0.0
   summary: Ciclo de vida del viaje, desde la asignación hasta la finalización o cancelación.
   description: |
     Contrato del módulo M6 (Grupos 5 y 12). Cubre RF-6.1 a RF-6.8.
@@ -257,9 +257,11 @@ paths:
       operationId: getTrip
       summary: Estado actual y resumen del viaje
       description: |
-        RF-6.2. **Roles permitidos:** el `CLIENT` y el `DRIVER` del viaje, `OPERATOR` y `SYSTEM`.
+        RF-6.2. **Roles permitidos:** el `CLIENT` y el `DRIVER` del viaje, `OPERATOR` y `SYSTEM`
+        con rol `clientes-be` (M2). Otro módulo recibe `403 FORBIDDEN`.
         A un cliente o conductor ajeno se le responde `404` para no revelar que el viaje existe.
       x-allowed-roles: [CLIENT, DRIVER, OPERATOR, SYSTEM]
+      x-allowed-service-roles: [clientes-be]
       responses:
         '200':
           description: Viaje encontrado.

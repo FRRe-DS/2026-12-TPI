@@ -68,7 +68,7 @@ describe("RF-6.2: consulta de estado del viaje (integracion)", () => {
       expect(res.body.id).toBe(trip.id);
     });
 
-    it("el servicio SYSTEM obtiene 200", async () => {
+    it("el atajo de demo SYSTEM obtiene 200", async () => {
       const { trip } = await createTrip();
 
       const res = await get(trip.id, { token: tokens.system });

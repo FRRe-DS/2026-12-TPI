@@ -157,6 +157,19 @@ describe("Health y autenticacion (integracion)", () => {
       expect(resM2ByDriver.status).toBe(403);
       expect(resM2ByDriver.body.code).toBe("FORBIDDEN");
 
+      // M2 no puede colar driverId junto con clientId (filtro cruzado).
+      verifySpy.mockResolvedValueOnce({
+        sub: "sa-2",
+        azp: "grupo-01",
+        roles: ["clientes-be", "SERVICIO"],
+        exp: Math.floor(Date.now() / 1000) + 300,
+      });
+      const resM2ByBoth = await api("GET", `/trips?clientId=${clientId}&driverId=${driverId}`, {
+        token: "jwt-real-m2",
+      });
+      expect(resM2ByBoth.status).toBe(403);
+      expect(resM2ByBoth.body.code).toBe("FORBIDDEN");
+
       // 2) M4 (ubicacion-be) por driverId -> 200 OK
       verifySpy.mockResolvedValueOnce({
         sub: "sa-4",
@@ -166,6 +179,19 @@ describe("Health y autenticacion (integracion)", () => {
       });
       const resM4Ok = await api("GET", `/trips?driverId=${driverId}`, { token: "jwt-real-m4" });
       expect(resM4Ok.status).toBe(200);
+
+      // M4 tampoco puede colar clientId junto con driverId (filtro cruzado).
+      verifySpy.mockResolvedValueOnce({
+        sub: "sa-4",
+        azp: "grupo-03",
+        roles: ["ubicacion-be"],
+        exp: Math.floor(Date.now() / 1000) + 300,
+      });
+      const resM4ByBoth = await api("GET", `/trips?clientId=${clientId}&driverId=${driverId}`, {
+        token: "jwt-real-m4",
+      });
+      expect(resM4ByBoth.status).toBe(403);
+      expect(resM4ByBoth.body.code).toBe("FORBIDDEN");
 
       // 3) Token real solo con SERVICIO -> 403 FORBIDDEN
       verifySpy.mockResolvedValueOnce({
@@ -192,6 +218,33 @@ describe("Health y autenticacion (integracion)", () => {
       });
       expect(resM5Forbidden.status).toBe(403);
       expect(resM5Forbidden.body.code).toBe("FORBIDDEN");
+    });
+
+    it("GET /trips/{id} solo deja pasar a clientes-be (M2) entre los módulos; el resto recibe 403", async () => {
+      const { trip } = await createTrip();
+      const verifySpy = vi.spyOn(jwtVerifier, "verify");
+      const exp = Math.floor(Date.now() / 1000) + 300;
+      const mockToken = (azp: string, roles: string[]) =>
+        verifySpy.mockResolvedValueOnce({ sub: "sa", azp, roles, exp });
+
+      // M2 (clientes-be) puede consultar el viaje puntual.
+      mockToken("grupo-01", ["clientes-be", "SERVICIO"]);
+      const m2 = await api("GET", `/trips/${trip.id}`, { token: "jwt-real-m2" });
+      expect(m2.status).toBe(200);
+      expect(m2.body.id).toBe(trip.id);
+
+      // Cualquier otro módulo o un token solo SERVICIO recibe 403.
+      for (const [azp, roles] of [
+        ["grupo-04", ["solicitud-be", "SERVICIO"]],
+        ["grupo-03", ["ubicacion-be"]],
+        ["grupo-12", ["viajes-be", "SERVICIO"]],
+        ["grupo-99", ["SERVICIO"]],
+      ] as const) {
+        mockToken(azp, [...roles]);
+        const res = await api("GET", `/trips/${trip.id}`, { token: `jwt-real-${azp}` });
+        expect(res.status).toBe(403);
+        expect(res.body.code).toBe("FORBIDDEN");
+      }
     });
   });
 });

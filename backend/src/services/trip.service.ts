@@ -38,6 +38,9 @@ const CREATE_TRIP_SERVICE_ROLES = new Set(["solicitud-be"]);
 const LIST_TRIPS_CLIENT_SERVICE_ROLES = new Set(["clientes-be"]);
 const LIST_TRIPS_DRIVER_SERVICE_ROLES = new Set(["ubicacion-be"]);
 
+/** Rol de Keycloak autorizado a consultar un viaje puntual por ID (GET /trips/{id}, RF-6.2). */
+const VIEW_TRIP_SERVICE_ROLES = new Set(["clientes-be"]);
+
 /**
  * Evalúa si un actor de servicio (`SYSTEM`) posee alguno de los roles `*-be` permitidos.
  * Regla default-deny: un token real sin `serviceRole` autorizado se rechaza; solo se permite
@@ -94,14 +97,24 @@ export class TripService {
     }
   }
 
-  /** CLIENT y DRIVER solo ven su propio viaje; OPERATOR y SYSTEM ven todos. */
+  /** CLIENT y DRIVER solo ven su propio viaje; OPERATOR ve todos; SYSTEM solo con `clientes-be`. */
   private canViewTrip(trip: { clientId: string; driverId: string }, auth: AuthContext): boolean {
+    if (auth.role === "OPERATOR") return true;
+    if (auth.role === "SYSTEM") return this.canSystemViewTrip(auth);
     return (
-      auth.role === "OPERATOR" ||
-      auth.role === "SYSTEM" ||
       (auth.role === "CLIENT" && auth.sub === trip.clientId) ||
       (auth.role === "DRIVER" && auth.sub === trip.driverId)
     );
+  }
+
+  /**
+   * Un módulo solo puede consultar un viaje puntual si tiene el rol `clientes-be` (M2).
+   * El atajo de demo (`isDemo`) se conserva para el panel y las pruebas de desarrollo.
+   */
+  private canSystemViewTrip(auth: AuthContext): boolean {
+    if (auth.isDemo === true) return true;
+    const roles = auth.serviceRoles ?? (auth.serviceRole ? [auth.serviceRole] : []);
+    return roles.some((role) => VIEW_TRIP_SERVICE_ROLES.has(role));
   }
 
   /**
@@ -210,14 +223,14 @@ export class TripService {
           `El módulo ${auth.serviceRole ?? "sin rol -be"} no está autorizado para listar el historial de viajes.`
         );
       }
-      if (canListByClient && !canListByDriver && query.driverId && !query.clientId) {
+      if (canListByClient && !canListByDriver && query.driverId) {
         throw new ApiError(
           403,
           "FORBIDDEN",
           "El módulo M2 (clientes-be) solo está autorizado a listar viajes filtrando por clientId."
         );
       }
-      if (canListByDriver && !canListByClient && query.clientId && !query.driverId) {
+      if (canListByDriver && !canListByClient && query.clientId) {
         throw new ApiError(
           403,
           "FORBIDDEN",
@@ -248,7 +261,17 @@ export class TripService {
    */
   async getTripById(tripId: string, auth: AuthContext) {
     const trip = await this.tripRepository.findById(tripId);
-    if (!trip || !this.canViewTrip(trip, auth)) {
+    if (!trip) {
+      throw new ApiError(404, "TRIP_NOT_FOUND", `No se encontró el viaje con ID ${tripId}.`);
+    }
+    if (!this.canViewTrip(trip, auth)) {
+      if (auth.role === "SYSTEM") {
+        throw new ApiError(
+          403,
+          "FORBIDDEN",
+          `El módulo ${auth.serviceRole ?? "sin rol -be"} no está autorizado a consultar un viaje por ID.`
+        );
+      }
       throw new ApiError(404, "TRIP_NOT_FOUND", `No se encontró el viaje con ID ${tripId}.`);
     }
     return trip;
