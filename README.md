@@ -407,7 +407,7 @@ Hay **un único evento de cancelación**. Quién canceló (`cancelledBy`), el mo
 | Historial en memoria | El panel de demo muestra los últimos 100 eventos desde `event-publisher.service.ts` | Se vacía al reiniciar; la copia durable está en `outbox_events` |
 | Redis | No está integrado y figura como `NOT_CONFIGURED` | No hay estado compartido entre instancias |
 | Límite de pedidos | Se cuenta en memoria dentro de cada proceso | Con varias instancias del servicio cada una cuenta por separado; con Redis sería compartido (RNF-12) |
-| Panel de demo (`/api/*`) | Los endpoints del panel (`seed`, `trips`, `transition`) no usan autenticación | Son solo para desarrollo; no deben exponerse en un entorno publicado |
+| Panel de demo (`/api/*`) | Los endpoints del panel (`demo-tokens`, `data`, `seed`, `trips`, `transition`) solo existen con `ENABLE_DEMO_AUTH=true`; sin esa variable responden `404`. Con el modo demo activo no piden token y crean viajes como M5 | Solo para desarrollo: en un entorno publicado `ENABLE_DEMO_AUTH` debe quedar en `false` |
 | Caída real de PostgreSQL sin test automático | El `503` de `/health/details` se prueba con una falla simulada (`spyOn` sobre la consulta a la base); ningún test apaga PostgreSQL de verdad | Se verifica a mano: `docker compose stop db` y `curl.exe -i http://localhost:3006/health/details` (debe dar `503`) |
 
 ---

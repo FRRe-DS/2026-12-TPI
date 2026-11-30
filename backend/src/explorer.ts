@@ -13,6 +13,15 @@ import { registerRequestLog } from "./telemetria/registro.js";
 // RNF-06: el puerto se configura por variable de entorno, con 3006 como valor por defecto.
 const PORT = Number(process.env.PORT ?? 3006);
 
+/** Rutas del panel de demo: solo existen con ENABLE_DEMO_AUTH=true (RF-1.4 / RNF-12). */
+const DEMO_PANEL_ROUTES = new Set([
+  "/api/demo-tokens",
+  "/api/data",
+  "/api/seed",
+  "/api/trips",
+  "/api/transition",
+]);
+
 async function parseBody(req: http.IncomingMessage): Promise<any> {
   return new Promise((resolve, reject) => {
     let data = "";
@@ -60,11 +69,13 @@ export const server = http.createServer(async (req: http.IncomingMessage, res: h
       return res.end(swaggerContent);
     }
 
-    // 3. Endpoints de soporte para el Panel Visual
+    // 3. Endpoints de soporte para el Panel Visual: fuera del modo demo no existen (404),
+    // así nadie puede crear o cambiar viajes sin token ni ver los datos de todos los viajes.
+    if (DEMO_PANEL_ROUTES.has(url.pathname) && !isDemoAuthEnabled()) {
+      return sendJson(res, 404, { error: "Ruta no encontrada" });
+    }
+
     if (req.method === "GET" && url.pathname === "/api/demo-tokens") {
-      if (!isDemoAuthEnabled()) {
-        return sendJson(res, 404, { error: "Ruta no encontrada" });
-      }
       const lastTrip = await prisma.trip.findFirst({ orderBy: { createdAt: "desc" } });
       const clientId = lastTrip?.clientId || "c1111111-1111-4111-8111-111111111111";
       const driverId = lastTrip?.driverId || "d1111111-1111-4111-8111-111111111111";
