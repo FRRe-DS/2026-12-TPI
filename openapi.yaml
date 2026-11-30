@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: M6 - Viajes y Ciclo de Vida
-  version: 2.1.0
+  version: 3.0.0
   summary: Ciclo de vida del viaje, desde la asignación hasta la finalización o cancelación.
   description: |
     Contrato del módulo M6 (Grupos 5 y 12). Cubre RF-6.1 a RF-6.8.
