@@ -415,7 +415,7 @@ export class TripController {
     const ifMatch = parseIfMatch(req.headers["if-match"]);
 
     const body = await parseJsonBody(req);
-    const { distanceKm, finalLatitude, finalLongitude } = body;
+    const { distanceKm, finalLatitude, finalLongitude } = body ?? {};
 
     if (typeof distanceKm !== "number" || !Number.isFinite(distanceKm) || distanceKm < 0.1) {
       throw new ApiError(

@@ -607,7 +607,9 @@ Cada requisito funcional tiene su propio test, con el nombre `rf-6.x-...`. Todos
 | RF-6.2 Consulta de estado | `npx vitest run tests/rf-6.2-consulta-estado.test.ts` | `npx vitest run --config vitest.integration.config.ts tests/integration/rf-6.2-consulta-estado.test.ts` |
 | RF-6.3 Arribo del conductor | npx vitest run tests/rf-6.3-driver-arrived.test.ts | npx vitest run --config vitest.integration.config.ts tests/integration/rf-6.3-arribo-conductor.test.ts |
 | RF-6.4 Inicio validado | `npx vitest run tests/rf-6.4-start-trip.test.ts tests/m8-qr-validator.test.ts` | — |
+| RF-6.5 Finalización | `npx vitest run tests/rf-6.5-finalizacion.test.ts` | `npx vitest run --config vitest.integration.config.ts tests/integration/rf-6.5-finalizacion.test.ts` |
 | RF-6.6 Cancelación por cliente | `npx vitest run tests/rf-6.6-cancelacion-cliente.test.ts` | `npx vitest run --config vitest.integration.config.ts tests/integration/rf-6.6-cancelacion-cliente.test.ts` |
+| RF-6.7 Cancelación por conductor | `npx vitest run tests/rf-6.7-cancelacion-conductor.test.ts` | `npx vitest run --config vitest.integration.config.ts tests/integration/rf-6.7-cancelacion-conductor.test.ts` |
 | RF-6.8 Historial de transiciones | `npx vitest run tests/rf-6.8-trip-history.test.ts` | — |
 | Autenticación JWT (M1) | `npx vitest run tests/auth.test.ts tests/jwt-verifier.test.ts` | `npx vitest run --config vitest.integration.config.ts tests/integration/health-and-auth.test.ts` |
 
