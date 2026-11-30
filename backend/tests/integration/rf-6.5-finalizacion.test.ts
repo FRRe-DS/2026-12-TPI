@@ -66,6 +66,9 @@ describe("RF-6.5: Finalizacion del viaje (POST /trips/{id}/complete)", () => {
       finalLatitude: -27.46,
       finalLongitude: -58.98,
     });
+    // Campos de nivel superior: la distancia informada y los minutos solo para mostrar
+    expect(res.body.distanceKm).toBe(6.4);
+    expect(res.body.durationMinutes).toBe(Math.max(1, Math.round(esperado / 60)));
 
     // El cliente ve el mismo cierre al consultar el viaje
     const consulta = await api("GET", `/trips/${trip.id}`, { token: tokens.client(trip.clientId) });
@@ -102,6 +105,32 @@ describe("RF-6.5: Finalizacion del viaje (POST /trips/{id}/complete)", () => {
     const consulta = await api("GET", `/trips/${trip.id}`, { token: tokens.driver(trip.driverId) });
     expect(consulta.body.state).toBe("IN_PROGRESS");
     expect(completedEvents(trip.id)).toHaveLength(0);
+  });
+
+  // 2b. Bordes validos: el minimo de distanceKm y las coordenadas limite se aceptan
+  it.each([
+    ["distanceKm minimo 0.1", { distanceKm: 0.1 }, { distanceKm: 0.1 }],
+    [
+      "latitud 90 y longitud 180",
+      { distanceKm: 1, finalLatitude: 90, finalLongitude: 180 },
+      { distanceKm: 1, finalLatitude: 90, finalLongitude: 180 },
+    ],
+    [
+      "latitud -90 y longitud -180",
+      { distanceKm: 1, finalLatitude: -90, finalLongitude: -180 },
+      { distanceKm: 1, finalLatitude: -90, finalLongitude: -180 },
+    ],
+  ])("acepta %s y lo guarda en el closure", async (_caso, body, closureEsperado) => {
+    const trip = await tripEnCurso();
+
+    const res = await api("POST", `/trips/${trip.id}/complete`, {
+      token: tokens.driver(trip.driverId),
+      body,
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.body.state).toBe("COMPLETED");
+    expect(res.body.closure).toMatchObject(closureEsperado);
   });
 
   // 3. Validacion del punto final (400)
@@ -185,10 +214,44 @@ describe("RF-6.5: Finalizacion del viaje (POST /trips/{id}/complete)", () => {
 
     expect([a.status, b.status].sort()).toEqual([200, 409]);
 
+    // El ganador dejo el viaje COMPLETED; el perdedor recibe un 409 con codigo conocido
+    // (depende de si leyo el viaje antes o despues de que el otro lo finalizara).
+    const ganador = a.status === 200 ? a : b;
+    const perdedor = a.status === 200 ? b : a;
+    expect(ganador.body.state).toBe("COMPLETED");
+    expect(["CONCURRENCY_CONFLICT", "INVALID_STATE_TRANSITION"]).toContain(perdedor.body.code);
+
+    const consulta = await api("GET", `/trips/${trip.id}`, { token });
+    expect(consulta.body.state).toBe("COMPLETED");
+
     const historial = await api("GET", `/trips/${trip.id}/history`, { token });
     const completes = historial.body.transitions.filter((t: any) => t.action === "COMPLETE");
     expect(completes).toHaveLength(1);
     expect(completedEvents(trip.id)).toHaveLength(1);
+  });
+
+  // 7b. If-Match por HTTP (RNF-08): version vieja -> 412 con el ETag actual; version correcta -> 200
+  it("con If-Match de una version vieja responde 412 y con la version actual finaliza", async () => {
+    const trip = await tripEnCurso(); // creado (1) -> arrived (2) -> start (3)
+    const token = tokens.driver(trip.driverId);
+
+    const vieja = await api("POST", `/trips/${trip.id}/complete`, {
+      token,
+      headers: { "if-match": '"2"' },
+      body: { distanceKm: 6.4 },
+    });
+    expect(vieja.status).toBe(412);
+    expect(vieja.body.code).toBe("PRECONDITION_FAILED");
+    expect(vieja.headers.get("etag")).toBe('"3"');
+
+    const actual = await api("POST", `/trips/${trip.id}/complete`, {
+      token,
+      headers: { "if-match": '"3"' },
+      body: { distanceKm: 6.4 },
+    });
+    expect(actual.status).toBe(200);
+    expect(actual.body.state).toBe("COMPLETED");
+    expect(actual.headers.get("etag")).toBe('"4"');
   });
 
   // 8. Idempotencia (RNF-09): el reintento con la misma clave no finaliza dos veces
