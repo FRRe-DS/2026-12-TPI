@@ -178,8 +178,8 @@ La especificación detallada de los endpoints se encuentra definida bajo el est�
 
 | Método | Ruta | Rol / Origen | Acción / Transición |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/trips` | **M5 (Despacho)** / `SYSTEM` | Crea el viaje inicial en estado `PENDING_ARRIVAL` (idempotente por `requestId`). Responde `201` con `Location` la primera vez y `200` si el `requestId` ya existía con los mismos datos; con datos distintos, `409 REQUEST_ID_CONFLICT`. |
-| `GET` | `/trips` | `CLIENT`, `DRIVER`, `OPERATOR`, `SYSTEM` | Historial resumido y paginado (`TripSummary`, sin coordenadas) para M2 y M4 (RF-2.4 / RF-4.7). Ver filtros más abajo. |
+| `POST` | `/trips` | **M5 (Despacho)** / `SYSTEM` (`solicitud-be`) | Crea el viaje inicial en estado `PENDING_ARRIVAL` (idempotente por `requestId`). Responde `201` con `Location` la primera vez y `200` si el `requestId` ya existía con los mismos datos; con datos distintos, `409 REQUEST_ID_CONFLICT`. Otro módulo recibe `403`. |
+| `GET` | `/trips` | `CLIENT`, `DRIVER`, `OPERATOR`, `SYSTEM` (`clientes-be`, `ubicacion-be`) | Historial resumido y paginado (`TripSummary`, sin coordenadas) para M2 y M4 (RF-2.4 / RF-4.7). Ver filtros más abajo. |
 | `GET` | `/trips/{id}` | `CLIENT` y `DRIVER` del viaje, `OPERATOR`, `SYSTEM` | Consulta el estado actual y resumen del viaje (RF-6.2). Devuelve `ETag` y admite `If-None-Match` → `304`. |
 | `POST` | `/trips/{id}/arrived` | `DRIVER` asignado | Registra arribo en punto de retiro (`DRIVER_ARRIVED` - RF-6.3). |
 | `POST` | `/trips/{id}/start` | `DRIVER` asignado (valida con **M8**) | Valida QR de un solo uso e inicia viaje (`IN_PROGRESS` - RF-6.4). |
@@ -193,7 +193,7 @@ La especificación detallada de los endpoints se encuentra definida bajo el est�
 
 **Permisos de lectura.** Un `CLIENT` o `DRIVER` que consulta un viaje ajeno recibe `404 TRIP_NOT_FOUND`, igual que si no existiera, para no revelar que existe.
 
-**Listado (`GET /trips`).** `CLIENT` y `DRIVER` solo ven sus propios viajes (se ignora el filtro que envíen y se usa el id del token). `OPERATOR` ve todos, con los filtros que indique. `SYSTEM` debe indicar `clientId` o `driverId`; sin ninguno, `400 VALIDATION`. Filtros disponibles: `clientId`, `driverId`, `state` (uno o varios separados por coma, por ejemplo `state=COMPLETED,CANCELLED`), `from` (inclusive) y `to` (exclusivo) sobre la fecha de creación, y paginación con `page` (desde 1) y `pageSize` (1 a 100, por defecto 20).
+**Listado (`GET /trips`).** `CLIENT` y `DRIVER` solo ven sus propios viajes (se ignora el filtro que envíen y se usa el id del token). `OPERATOR` ve todos, con los filtros que indique. `SYSTEM` solo permite a M2 (`clientes-be`, filtrando por `clientId`) y a M4 (`ubicacion-be`, filtrando por `driverId`); sin `clientId` ni `driverId` responde `400 VALIDATION`, y cualquier otro módulo o filtro cruzado responde `403 FORBIDDEN`. Filtros disponibles: `clientId`, `driverId`, `state` (uno o varios separados por coma, por ejemplo `state=COMPLETED,CANCELLED`), `from` (inclusive) y `to` (exclusivo) sobre la fecha de creación, y paginación con `page` (desde 1) y `pageSize` (1 a 100, por defecto 20).
 
 ### Convenciones HTTP y cabeceras
 
@@ -209,7 +209,7 @@ La especificación detallada de los endpoints se encuentra definida bajo el est�
 
 ### Seguridad (RNF-12)
 * **Autenticación:** JWT de M1 (Keycloak) en `Authorization: Bearer <token>`. Se valida la **firma RS256** contra el JWKS de M1 y además `iss`, `exp`, `nbf`, `iat` y, si se configura, `aud`. Un token inválido o vencido responde `401 UNAUTHENTICATED`; si M1 no responde se responde `503 DEPENDENCY_UNAVAILABLE` con `Retry-After` (RNF-13), para no hacerle creer al cliente que su token es inválido.
-* **Roles:** Keycloak emite un rol por módulo (`solicitud-be`, `viajes-be`, ...) en el claim `roles`; cualquiera de ellos se traduce a `SYSTEM`. Si el token también trae un rol de usuario (`CLIENTE`, `CONDUCTOR`, `OPERADOR`), ese tiene prioridad. En los tokens de servicio la identidad (`actorId`) es el cliente (`azp`, por ejemplo `grupo-05`), no el `sub`.
+* **Roles:** Keycloak emite un rol por módulo (`solicitud-be`, `clientes-be`, `ubicacion-be`, `tarifas-be`, etc.) en el claim `roles`; se traducen al rol interno `SYSTEM` conservando el `serviceRole` del módulo para restringir cada operación (RF-1.4): solo `solicitud-be` (M5) puede crear viajes (`POST /trips`), solo `clientes-be` (M2) puede listar viajes por `clientId` y solo `ubicacion-be` (M4) por `driverId` (`GET /trips`). Un token real que solo traiga `SERVICIO` sin rol `*-be` recibe `403` al intentar crear o listar. Si el token también trae un rol de usuario (`CLIENTE`, `CONDUCTOR`, `OPERADOR`), ese tiene prioridad. En los tokens de servicio la identidad (`actorId`) es el cliente (`azp`, por ejemplo `grupo-05`), no el `sub`.
 * **Configuración:** `AUTH_ISSUER` (por defecto el realm compartido `http://localhost:8080/realms/ds-2026-realm`), `AUTH_JWKS_URI`, `AUTH_AUDIENCE` (opcional), `AUTH_JWKS_TIMEOUT_MS`, `AUTH_JWKS_CACHE_MS` y `AUTH_CLOCK_TOLERANCE_SEC`. Las claves se cachean y se refrescan si aparece un `kid` nuevo. El `docker-compose.yml` del módulo levanta su propio Keycloak en `http://localhost:8081` con un realm derivado del de la cátedra y ya setea estas variables; ver [`keycloak/README.md`](keycloak/README.md). Si el JWKS no responde, se siguen usando las claves cacheadas (RNF-13): una clave revocada se sigue aceptando hasta el próximo refresco exitoso.
 * **Atajos de demostración:** el header `X-Actor-Role` / `X-Actor-Id` sin token, los tokens rápidos (`Bearer SYSTEM`, `Bearer DRIVER:<id>`) y los JWT del panel (`/api/demo-tokens`) **solo funcionan con `ENABLE_DEMO_AUTH=true`**, pensado para desarrollo. Sin esa variable (o con cualquier otro valor) se responden `401`, y `/api/demo-tokens` del panel responde `404`. En cualquier entorno publicado debe quedar en `false`.
 
@@ -220,7 +220,7 @@ La especificación detallada de los endpoints se encuentra definida bajo el est�
 | `iss` | El valor de `AUTH_ISSUER`. Por defecto, el realm de la cátedra: `http://localhost:8080/realms/ds-2026-realm`. El `docker-compose.yml` del módulo lo setea en `http://localhost:8081/realms/ds-2026-realm`; en un entorno compartido, el emisor acordado por el consorcio. |
 | `aud` | **No se exige.** El realm no emite `aud`; si se define `AUTH_AUDIENCE`, se valida. |
 | Clave | **RS256** con las claves del JWKS de ese emisor (`{issuer}/protocol/openid-connect/certs`). No se aceptan HS256 ni claves compartidas. |
-| Roles | Claim `roles` (o `role` / `realm_access.roles`). `CLIENTE` → `CLIENT`, `CONDUCTOR` → `DRIVER`, `OPERADOR` → `OPERATOR`, cualquier `*-be` o `SERVICIO` → `SYSTEM`. |
+| Roles | Claim `roles` (o `role` / `realm_access.roles`). `CLIENTE` → `CLIENT`, `CONDUCTOR` → `DRIVER`, `OPERADOR` → `OPERATOR`, `SERVICIO` / `*-be` → `SYSTEM` (conservando el rol `*-be` del módulo para restringir `POST /trips` a `solicitud-be` y `GET /trips` a `clientes-be` / `ubicacion-be`). |
 | Identidad | Usuarios: `sub`. Cuentas de servicio: `azp` (por ejemplo, `grupo-17`). |
 
 Un módulo que hoy firme sus propios tokens (por ejemplo, M2 con su clave) recibe `401`. Para llamar a M6
@@ -378,7 +378,7 @@ Hay **un único evento de cancelación**. Quién canceló (`cancelledBy`), el mo
 | Transiciones con actualización condicional: `UPDATE ... WHERE id = ? AND state = <estado esperado>`. | Si la actualización afecta 0 filas, otra petición ya cambió el estado y se responde `409`. Impide doble inicio, doble finalización o cancelación concurrente (RNF-08). |
 | `version` expuesta como `ETag`, con `If-Match` opcional en las acciones. | El cliente puede asegurarse de actuar sobre la versión que vio (`412` si cambió) y evitar descargas repetidas con `If-None-Match` (RNF-08). |
 | Transición e inserción en `TripEventHistory` dentro de la misma transacción. | El historial nunca queda desfasado del estado vigente (RF-6.8). |
-| Autenticación servicio a servicio con rol `SYSTEM`. | M5 invoca `POST /trips` con un token de servicio emitido por M1 (RF-1.4); los usuarios finales no pueden crear viajes. |
+| Autenticación servicio a servicio con rol `SYSTEM` y autorización por módulo (`*-be`). | M5 (`solicitud-be`) es el único módulo autorizado a invocar `POST /trips`; M2 (`clientes-be`) lista historial por `clientId` y M4 (`ubicacion-be`) por `driverId` (RF-1.4 / RF-2.4 / RF-4.7). Los usuarios finales no pueden crear viajes y ningún servicio puede ejecutar transiciones del ciclo de vida. |
 | El historial para M2 expone `TripSummary` sin coordenadas. | Minimiza la exposición de ubicaciones (RF-4.7 / RNF-19). |
 | Un cliente o conductor ajeno recibe `404` y no `403` al consultar un viaje. | No se revela que el viaje existe (RNF-19). |
 | **Cancelación (RF-6.6 / RF-6.7):** cliente y conductor cancelan antes de iniciar el viaje; el operador, en cualquier estado no terminal. | Un viaje en curso solo puede cortarse por un incidente o bloqueo administrativo, que gestiona el operador. |
@@ -397,7 +397,7 @@ Hay **un único evento de cancelación**. Quién canceló (`cancelledBy`), el mo
 | Tema | Estado | Impacto |
 | :--- | :--- | :--- |
 | Roles de usuario en el realm de la cátedra | El realm solo define roles de módulo (`*-be`); no existen `CLIENTE`, `CONDUCTOR` ni `OPERADOR`, y no hay usuarios con esos roles | Sin eso no se puede probar un inicio de viaje con cliente y conductor reales; depende de M1 / la cátedra (RF-1.3 / RNF-12) |
-| Permisos por módulo | Cualquier rol `*-be` se trata como `SYSTEM`; falta restringir por operación (por ejemplo, solo `solicitud-be` de M5 crea viajes) | Endurecer la autorización por operación (RF-1.4) |
+| Permisos por módulo en `GET /trips/{id}` | `POST /trips` ya restringe a `solicitud-be` (M5) y `GET /trips` a `clientes-be` (M2) y `ubicacion-be` (M4), pero `GET /trips/{id}` sigue abierto a cualquier cuenta `SYSTEM` (cualquier rol `*-be` o un token que solo tenga `SERVICIO`) | Definir qué módulos consultan un viaje puntual por ID y restringir `GET /trips/{id}` (RF-1.4) |
 | Realm no compartido con la cátedra | El `docker-compose.yml` levanta un Keycloak propio en `localhost:8081` con un realm derivado (roles y usuarios de desarrollo), porque el de la cátedra no tiene roles de usuario | Si la cátedra o M1 publican esos roles en el realm compartido, migrar y apuntar `AUTH_ISSUER` / `AUTH_JWKS_URI` a esa instancia (RNF-04 / RNF-18) |
 | Validación del QR contra M8 | Probado contra el M8 real del Grupo 10 (Docker Compose) el 2026-11-28: inicio válido, replay del `Idempotency-Key`, `404/409/422` y `503` con M8 caído (ver "Integración con el M8 real") | Falta una instancia compartida o publicada y confirmar con el **Grupo 7** (el otro M8) que su validador también acepta el rol `SERVICIO` en `role` de primer nivel (RF-6.4 / RNF-09 / RNF-13) |
 | Acuerdo de mensajería con el Grupo 5 | Exchange, routing keys, formato y broker compartido siguen la convención del contrato, sin acuerdo cerrado | Puede haber que cambiar `backend/src/config/messaging.ts` (RNF-10) |
@@ -408,7 +408,7 @@ Hay **un único evento de cancelación**. Quién canceló (`cancelledBy`), el mo
 | Historial en memoria | El panel de demo muestra los últimos 100 eventos desde `event-publisher.service.ts` | Se vacía al reiniciar; la copia durable está en `outbox_events` |
 | Redis | No está integrado y figura como `NOT_CONFIGURED` | No hay estado compartido entre instancias |
 | Límite de pedidos | Se cuenta en memoria dentro de cada proceso | Con varias instancias del servicio cada una cuenta por separado; con Redis sería compartido (RNF-12) |
-| Panel de demo (`/api/*`) | Los endpoints del panel (`seed`, `trips`, `transition`) no usan autenticación | Son solo para desarrollo; no deben exponerse en un entorno publicado |
+| Panel de demo (`/api/*`) | Los endpoints del panel (`demo-tokens`, `data`, `seed`, `trips`, `transition`) solo existen con `ENABLE_DEMO_AUTH=true`; sin esa variable responden `404`. Con el modo demo activo no piden token y crean viajes como M5 | Solo para desarrollo: en un entorno publicado `ENABLE_DEMO_AUTH` debe quedar en `false` |
 | Caída real de PostgreSQL sin test automático | El `503` de `/health/details` se prueba con una falla simulada (`spyOn` sobre la consulta a la base); ningún test apaga PostgreSQL de verdad | Se verifica a mano: `docker compose stop db` y `curl.exe -i http://localhost:3006/health/details` (debe dar `503`) |
 
 ---

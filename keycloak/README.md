@@ -57,9 +57,10 @@ curl.exe -s http://localhost:8081/realms/ds-2026-realm/protocol/openid-connect/t
 
 El token trae el rol en `roles` (Keycloak lo repite una vez por cada client scope, así que el claim
 queda por ejemplo `["CONDUCTOR","CONDUCTOR","CONDUCTOR","CONDUCTOR"]`; es cosmético) y el `sub` es
-el ID fijo del usuario. Para un token de servicio se usa `client_credentials` con el cliente
-`grupo-12` y su secreto (está en `realm-config/ds-2026-realm.json`) o con el cliente de
-otro módulo que llame a M6.
+el ID fijo del usuario. Para un token de servicio se usa `client_credentials` con el cliente del módulo que llame a M6
+y su secreto (están en `realm-config/ds-2026-realm.json`): por ejemplo `grupo-04` (`solicitud-be`,
+M5) para crear viajes en `POST /trips`, o `grupo-01` (`clientes-be`, M2) para listar viajes por
+cliente en `GET /trips` (`grupo-12` tiene `viajes-be` y ya no puede crear ni listar viajes en M6).
 
 ## Configuración de M6
 

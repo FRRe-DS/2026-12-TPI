@@ -33,7 +33,11 @@ describe("RF-6.8 - Historial inmutable de transiciones (TripEventHistory)", () =
   const vehicleId = "v1111111-1111-4111-8111-111111111111";
   const correlationId = "corr-rf-6-8";
 
-  const authSystem: AuthContext = { sub: "m5-dispatch-service", role: "SYSTEM" };
+  const authSystem: AuthContext = {
+    sub: "m5-dispatch-service",
+    role: "SYSTEM",
+    serviceRole: "solicitud-be",
+  };
   const authClient: AuthContext = { sub: clientId, role: "CLIENT" };
   const authOtherClient: AuthContext = { sub: "c9999999-9999-4999-8999-999999999999", role: "CLIENT" };
   const authDriver: AuthContext = { sub: driverId, role: "DRIVER" };
