@@ -22,8 +22,8 @@ info:
       Se aceptan tanto los nombres canónicos (`CLIENT`, `DRIVER`, `OPERATOR`, `SYSTEM`) como sus alias
       emitidos por M1 (`CLIENTE` → `CLIENT`, `CONDUCTOR` → `DRIVER`, `OPERADOR` → `OPERATOR`,
       `SERVICIO` / `SERVICE` y los roles de módulo `*-be` → `SYSTEM`, conservando el rol `*-be` para
-      autorizar cada operación: `solicitud-be` de M5 en `POST /trips`, `clientes-be` de M2 y
-      `ubicacion-be` de M4 en `GET /trips`).
+      autorizar cada operación: `solicitud-be` de M5 en `POST /trips`, `clientes-be` de M2 en
+      `GET /trips` y `GET /trips/{tripId}`, y `ubicacion-be` de M4 en `GET /trips`).
     - Errores: siempre `application/problem+json` (RFC 9457) con un `code` estable.
     - Concurrencia: cada viaje expone su versión como `ETag`. Las acciones aceptan `If-Match`
       opcional; si la versión no coincide se responde `412`.
@@ -261,7 +261,6 @@ paths:
         con rol `clientes-be` (M2). Otro módulo recibe `403 FORBIDDEN`.
         A un cliente o conductor ajeno se le responde `404` para no revelar que el viaje existe.
       x-allowed-roles: [CLIENT, DRIVER, OPERATOR, SYSTEM]
-      x-allowed-service-roles: [clientes-be]
       responses:
         '200':
           description: Viaje encontrado.
@@ -282,6 +281,8 @@ paths:
           $ref: '#/components/responses/NotModified'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '429':
