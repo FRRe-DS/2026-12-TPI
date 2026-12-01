@@ -611,7 +611,7 @@ Cada requisito funcional tiene su propio test, con el nombre `rf-6.x-...`. Todos
 | RF-6.5 Finalización | `npx vitest run tests/rf-6.5-finalizacion.test.ts` | `npx vitest run --config vitest.integration.config.ts tests/integration/rf-6.5-finalizacion.test.ts` |
 | RF-6.6 Cancelación por cliente | `npx vitest run tests/rf-6.6-cancelacion-cliente.test.ts` | `npx vitest run --config vitest.integration.config.ts tests/integration/rf-6.6-cancelacion-cliente.test.ts` |
 | RF-6.7 Cancelación por conductor | `npx vitest run tests/rf-6.7-cancelacion-conductor.test.ts` | `npx vitest run --config vitest.integration.config.ts tests/integration/rf-6.7-cancelacion-conductor.test.ts` |
-| RF-6.8 Historial de transiciones | `npx vitest run tests/rf-6.8-trip-history.test.ts` | — |
+| RF-6.8 Historial de transiciones | `npx vitest run tests/rf-6.8-trip-history.test.ts` | `npx vitest run --config vitest.integration.config.ts tests/integration/rf-6.8-historial-transiciones.test.ts` |
 | Autenticación JWT (M1) | `npx vitest run tests/auth.test.ts tests/jwt-verifier.test.ts` | `npx vitest run --config vitest.integration.config.ts tests/integration/health-and-auth.test.ts` |
 
 > **Para el equipo:** cuando termines el test de tu requisito, agregá tu fila a esta tabla con el mismo formato. Si tu requisito tiene un solo tipo de test (solo unitario o solo integración), poné `—` en la otra columna. Para correr todo: `npm test` y `npm run test:integration`.
