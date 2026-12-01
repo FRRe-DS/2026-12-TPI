@@ -25,6 +25,7 @@ import {
   requiresRedispatch,
   type CancellationReasonValue,
 } from "../domain/cancellation-rules.js";
+import { estimateTripDistanceKm } from "../domain/distance.js";
 
 /** Minutos desde el arribo para aceptar CLIENT_NO_SHOW (configurable por entorno, RNF-06). */
 const parsedNoShowMinutes = Number(process.env.CLIENT_NO_SHOW_MINUTES ?? 5);
@@ -412,7 +413,7 @@ export class TripService {
    */
     async completeTrip(
     tripId: string,
-    metrics: { distanceKm: number; finalLatitude?: number; finalLongitude?: number },
+    metrics: { distanceKm?: number; finalLatitude?: number; finalLongitude?: number },
     auth: AuthContext,
     correlationId: string,
     ifMatch?: number
@@ -450,6 +451,18 @@ export class TripService {
     );
     const durationMinutes = Math.max(1, Math.round(durationSeconds / 60));
 
+    // Si el conductor no informa la distancia, M6 la estima: linea recta desde el origen hasta
+    // el punto final (o el destino si no vino el punto final completo) x factor de desvio.
+    const distanceSource = metrics.distanceKm !== undefined ? "REPORTED" : "ESTIMATED";
+    const distanceKm =
+      metrics.distanceKm ??
+      estimateTripDistanceKm(
+        { latitude: trip.originLatitude, longitude: trip.originLongitude },
+        metrics.finalLatitude !== undefined && metrics.finalLongitude !== undefined
+          ? { latitude: metrics.finalLatitude, longitude: metrics.finalLongitude }
+          : { latitude: trip.destinationLatitude, longitude: trip.destinationLongitude }
+      );
+
     const event = createDomainEvent(
       "TripCompleted",
       tripId,
@@ -457,7 +470,7 @@ export class TripService {
         trip,
         startedAt: trip.startedAt,
         completedAt,
-        distanceKm: metrics.distanceKm,
+        distanceKm,
         durationSeconds,
         durationMinutes,
         finalLatitude: metrics.finalLatitude,
@@ -473,13 +486,13 @@ export class TripService {
       action: "COMPLETE",
       actorId: auth.sub,
       actorRole: "DRIVER",
-      distanceKm: metrics.distanceKm,
+      distanceKm,
       durationSeconds,
       durationMinutes,
       completedAt,
       ...(metrics.finalLatitude !== undefined ? { finalLatitude: metrics.finalLatitude } : {}),
       ...(metrics.finalLongitude !== undefined ? { finalLongitude: metrics.finalLongitude } : {}),
-      metadata: { distanceKm: metrics.distanceKm, durationSeconds, durationMinutes },
+      metadata: { distanceKm, distanceSource, durationSeconds, durationMinutes },
       domainEvent: event,
     });
 

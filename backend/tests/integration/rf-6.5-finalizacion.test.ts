@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
+import { prisma } from "../../src/config/database.js";
 import { eventPublisher } from "../../src/services/event-publisher.service.js";
+import { estimateTripDistanceKm } from "../../src/domain/distance.js";
 import {
   startServer,
   stopServer,
@@ -18,6 +20,7 @@ import {
  * - IN_PROGRESS -> COMPLETED con closure (distanceKm, durationSeconds calculado por M6, punto final)
  * - Evento TripCompleted (lo usa M7 para cobrar)
  * - Validacion de distanceKm y del punto final (400)
+ * - Sin distanceKm, M6 la estima (origen -> punto final o destino, x 1.3)
  * - Seguridad (403), viaje inexistente (404) y estado invalido (409)
  * - Doble finalizacion simultanea (RNF-08) e Idempotency-Key (RNF-09)
  */
@@ -86,7 +89,6 @@ describe("RF-6.5: Finalizacion del viaje (POST /trips/{id}/complete)", () => {
 
   // 2. Validacion de distanceKm (400) sin cambiar el viaje
   it.each([
-    ["sin distanceKm", {}],
     ["distanceKm 0", { distanceKm: 0 }],
     ["distanceKm menor a 0.1", { distanceKm: 0.05 }],
     ["distanceKm negativo", { distanceKm: -3 }],
@@ -131,6 +133,53 @@ describe("RF-6.5: Finalizacion del viaje (POST /trips/{id}/complete)", () => {
     expect(res.status).toBe(200);
     expect(res.body.state).toBe("COMPLETED");
     expect(res.body.closure).toMatchObject(closureEsperado);
+  });
+
+  // 2c. Sin distanceKm, M6 la estima (origen -> punto final o destino, x 1.3) y lo deja en el historial
+  it.each([
+    ["con punto final", { finalLatitude: -27.46, finalLongitude: -58.98 }, true],
+    ["sin punto final (usa el destino)", {}, false],
+  ])("sin distanceKm, M6 estima la distancia %s", async (_caso, body, conPuntoFinal) => {
+    const trip = await tripEnCurso();
+    const token = tokens.driver(trip.driverId);
+    const fin = conPuntoFinal
+      ? { latitude: -27.46, longitude: -58.98 }
+      : { latitude: trip.destinationLatitude, longitude: trip.destinationLongitude };
+    const esperado = estimateTripDistanceKm(
+      { latitude: trip.originLatitude, longitude: trip.originLongitude },
+      fin
+    );
+
+    const res = await api("POST", `/trips/${trip.id}/complete`, { token, body });
+
+    expect(res.status).toBe(200);
+    expect(res.body.state).toBe("COMPLETED");
+    expect(res.body.closure.distanceKm).toBe(esperado);
+    expect(res.body.distanceKm).toBe(esperado);
+    expect(completedEvents(trip.id)[0]?.payload).toMatchObject({
+      closure: { distanceKm: esperado },
+    });
+
+    // El historial interno (metadata de la fila COMPLETE) registra que la distancia fue estimada
+    const fila = await prisma.tripEventHistory.findFirst({
+      where: { tripId: trip.id, action: "COMPLETE" },
+    });
+    expect(fila?.metadata).toMatchObject({ distanceKm: esperado, distanceSource: "ESTIMATED" });
+  });
+
+  it("con distanceKm informada, el historial interno la registra como REPORTED", async () => {
+    const trip = await tripEnCurso();
+
+    const res = await api("POST", `/trips/${trip.id}/complete`, {
+      token: tokens.driver(trip.driverId),
+      body: { distanceKm: 6.4 },
+    });
+    expect(res.status).toBe(200);
+
+    const fila = await prisma.tripEventHistory.findFirst({
+      where: { tripId: trip.id, action: "COMPLETE" },
+    });
+    expect(fila?.metadata).toMatchObject({ distanceKm: 6.4, distanceSource: "REPORTED" });
   });
 
   // 3. Validacion del punto final (400)

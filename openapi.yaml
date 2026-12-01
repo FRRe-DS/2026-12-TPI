@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: M6 - Viajes y Ciclo de Vida
-  version: 4.0.0
+  version: 4.1.0
   summary: Ciclo de vida del viaje, desde la asignación hasta la finalización o cancelación.
   description: |
     Contrato del módulo M6 (Grupos 5 y 12). Cubre RF-6.1 a RF-6.8.
@@ -435,6 +435,13 @@ paths:
       description: |
         RF-6.5. `IN_PROGRESS → COMPLETED`. Publica `TripCompleted`, que dispara el cobro (M7)
         y el comprobante (M8). La duración la calcula M6 a partir de las fechas de inicio y fin.
+
+        **Distancia:** si el conductor envía `distanceKm`, se usa ese valor. Si no la envía, M6 la
+        estima como la distancia en línea recta (Haversine) entre el origen del viaje y el punto
+        final, multiplicada por un factor de desvío de `1.3`, redondeada a un decimal y con un
+        mínimo de `0.1` km. El punto final es `finalLatitude`/`finalLongitude` si vienen las dos;
+        si no, el destino del viaje. M6 deja registrado en su historial interno si la distancia fue
+        informada (`REPORTED`) o estimada (`ESTIMATED`); la respuesta y el evento no cambian.
 
         Ante pedidos concurrentes sólo uno finaliza el viaje; el resto recibe `409` (RNF-08).
 
@@ -934,13 +941,14 @@ components:
 
     CompleteTripRequest:
       type: object
-      required: [distanceKm]
       properties:
         distanceKm:
           type: number
           format: float
           minimum: 0.1
-          description: Kilómetros recorridos, con decimales.
+          description: |
+            Kilómetros recorridos, con decimales. Opcional: si no viene, M6 la estima con el origen
+            y el punto final del viaje (ver `POST /trips/{tripId}/complete`).
           example: 6.4
         finalLatitude:
           type: number
