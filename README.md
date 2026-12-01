@@ -677,6 +677,46 @@ Resultado: **todas las verificaciones en verde**.
 Lo que depende de nosotros y quedó confirmado: el endpoint con prefijo `/api/v1`, el body `{ token, viajeId }`, la `Idempotency-Key` derivada como `string` (el contrato de M8 acepta 1 a 255 caracteres, no exige UUID), el token `client_credentials` de `grupo-12` con rol `SERVICIO` y la traducción de errores de M8 a nuestro catálogo.
 
 
+### Integración con el M7 real
+
+Esta prueba **no** corre en CI: necesita el M7 de otro grupo levantado (Docker Compose del repositorio `FRRe-DS/2026-06-TPI`, el M7 del Grupo 6). Se hizo el **2026-12-01** contra su `main` (commit `d8340bc`), con M7 (`m7-api` en `http://localhost:8000`, `m7-consumidor`, `m7-db`, `m7-redis` y `m7-rabbitmq` en `localhost:5672`) y M6 fuera de Docker en `http://localhost:3006` conectado a ese mismo RabbitMQ (`RABBITMQ_URL=amqp://m7:<clave>@localhost:5672`, exchange `m6.events` y cola `m7.trips` de M7).
+
+```powershell
+# 1. Levantar solo PostgreSQL de M6 (no levantar el rabbitmq de M6: se comparte el del G6 en 5672/15672)
+docker compose up -d db
+
+# 2. M7 del Grupo 6 (en su repo clonado, con .env y AUTH_DISABLED=true para verificar por HTTP)
+docker compose up -d --build m7-db m7-redis m7-rabbitmq m7-api m7-consumidor
+
+# 3. M6 en otra terminal (desde backend/, apuntando RABBITMQ_URL al broker de M7)
+$env:RABBITMQ_URL='amqp://m7:<clave>@localhost:5672'
+$env:ENABLE_DEMO_AUTH='true'
+npm run dev
+
+# 4. Crear reglas de tarifa activas en M7 para auto y moto (con cargo_cancelacion > 0)
+#    POST http://localhost:8000/api/v1/tarifas/reglas
+
+# 5. Ejecutar viajes en M6 (POST /api/v1/trips -> arrived -> start -> complete / cancel)
+#    y verificar tarifas y pagos generados por eventos en M7:
+#    GET http://localhost:8000/api/v1/tarifas/viajes/{tripId}/tarifa-final
+#    GET http://localhost:8000/api/v1/pagos
+```
+
+Resultado: **todas las verificaciones en verde** (6/6 eventos procesados en `INFO` en `m7-consumidor`, `outbox.pending = 0` en `/health/details`).
+
+| Caso | Eventos M6 → RabbitMQ → M7 | Resultado en M7 |
+| :--- | :--- | :--- |
+| Viaje `AUTO` completado (`6.4 km`, `2 s`) | `TripCreated` (`trip.created`) + `TripCompleted` (`trip.completed`) | `200` en `/tarifa-final` (`ARS $4.203,33`) y pago `concepto: "viaje"`, `metodo: "efectivo"`, `estado: "aprobado"` |
+| Viaje `MOTO` completado (`3.5 km`, `2 s`) | `TripCreated` (`trip.created`) + `TripCompleted` (`trip.completed`) | `200` en `/tarifa-final` (`ARS $1.652,00`) y pago `concepto: "viaje"`, `metodo: "efectivo"`, `estado: "aprobado"` |
+| Viaje `AUTO` cancelado por `CLIENT` en `DRIVER_ARRIVED` (`CHANGE_OF_PLANS`) | `TripCreated` (`trip.created`) + `TripCancelled` (`trip.cancelled`) | Cargo registrado: `concepto: "cargo_cancelacion"`, `monto: ARS $800,00`, `estado: "pendiente"` |
+
+**Hallazgos y detalles confirmados en la prueba:**
+* **Desacople detectado y resuelto en vivo:** En el primer intento (`99b8971`), el consumidor de M7 (G6) rechazó `TripCreated` y `TripCompleted` porque todavía validaba `vehicleType` como `CAR` / `MOTORCYCLE` (versión vieja del contrato central). Tras avisarles, el Grupo 6 actualizó su consumidor (`d8340bc`) para aceptar `AUTO` / `MOTO` además de `CAR` / `MOTORCYCLE` y todos los eventos pasaron sin errores.
+* **Confirmado de nuestro lado:** Exchange `m6.events` (`topic`), routing keys `trip.created`, `trip.completed` y `trip.cancelled`, sobre `EventEnvelope` (`eventId`, `eventVersion: 1`, `tripId`, `correlationId` propagado como `request_id` en los logs de M7), `closure.distanceKm` y `closure.durationSeconds` para tarifar, y el cruce entre `TripCreated` y `TripCancelled` para el cargo de cancelación.
+* **Condiciones operativas:** En M7 debe existir una regla de tarifa activa para `auto`/`moto`, y entre `/start` y `/complete` debe transcurrir al menos 1 segundo (`durationSeconds > 0`, ya que M7 rechaza duración `0`).
+* **Pendiente en el repo de la cátedra:** Actualizar el enum `vehicleType` de M6 en `FRRe-DS/2026-TPI` (`CAR`/`MOTORCYCLE` → `AUTO`/`MOTO`) para que coincida con nuestro `openapi.yaml`.
+
+
 ### Probar la API desde la terminal
 
 Con `ENABLE_DEMO_AUTH=true`, el token rápido `SYSTEM` permite consultar sin un JWT real. Por ejemplo (en PowerShell se usa `curl.exe`, no `curl`):
