@@ -439,8 +439,9 @@ paths:
         **Distancia:** si el conductor envía `distanceKm`, se usa ese valor. Si no la envía, M6 la
         estima como la distancia en línea recta (Haversine) entre el origen del viaje y el punto
         final, multiplicada por un factor de desvío de `1.3`, redondeada a un decimal y con un
-        mínimo de `0.1` km. El punto final es `finalLatitude`/`finalLongitude` si vienen las dos;
-        si no, el destino del viaje. M6 deja registrado en su historial interno si la distancia fue
+        mínimo de `0.1` km. El punto final es `finalLatitude`/`finalLongitude` si vienen; si no
+        viene ninguna, el destino del viaje. Las dos coordenadas se envían juntas: si llega una
+        sola se responde `400 VALIDATION`. M6 deja registrado en su historial interno si la distancia fue
         informada (`REPORTED`) o estimada (`ESTIMATED`); la respuesta y el evento no cambian.
 
         Ante pedidos concurrentes sólo uno finaliza el viaje; el resto recibe `409` (RNF-08).
@@ -941,6 +942,11 @@ components:
 
     CompleteTripRequest:
       type: object
+      description: |
+        `finalLatitude` y `finalLongitude` se envían juntas o ninguna; si llega una sola, `400 VALIDATION`.
+      dependentRequired:
+        finalLatitude: [finalLongitude]
+        finalLongitude: [finalLatitude]
       properties:
         distanceKm:
           type: number

@@ -179,7 +179,8 @@ describe("RF-6.5: Finalizacion del viaje (Unitario - TripService.completeTrip)",
     ],
     ["hasta el destino si no viene el punto final", {}, { latitude: -27.4512, longitude: -58.9866 }],
     [
-      "hasta el destino si el punto final viene incompleto",
+      // El controlador ya responde 400 si llega una sola coordenada; el servicio igual se defiende
+      "hasta el destino si el punto final le llega incompleto",
       { finalLatitude: -27.46 },
       { latitude: -27.4512, longitude: -58.9866 },
     ],

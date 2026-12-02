@@ -447,6 +447,24 @@ export class TripController {
       throw new ApiError(400, "VALIDATION", "finalLongitude debe ser un número entre -180 y 180.");
     }
 
+    // El punto final va completo o no va: con una sola coordenada la distancia estimada
+    // saldria del destino sin que nadie se entere.
+    if ((finalLatitude === undefined) !== (finalLongitude === undefined)) {
+      throw new ApiError(
+        400,
+        "VALIDATION",
+        "finalLatitude y finalLongitude se envían juntas o ninguna.",
+        {
+          errors: [
+            {
+              field: finalLatitude === undefined ? "finalLatitude" : "finalLongitude",
+              message: "falta la otra coordenada del punto final",
+            },
+          ],
+        }
+      );
+    }
+
     await this.respondWithTrip(
       req,
       res,

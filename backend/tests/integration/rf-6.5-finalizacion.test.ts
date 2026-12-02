@@ -184,9 +184,9 @@ describe("RF-6.5: Finalizacion del viaje (POST /trips/{id}/complete)", () => {
 
   // 3. Validacion del punto final (400)
   it.each([
-    ["latitud mayor a 90", { finalLatitude: 91 }],
-    ["longitud menor a -180", { finalLongitude: -181 }],
-    ["latitud como texto", { finalLatitude: "-27.46" }],
+    ["latitud mayor a 90", { finalLatitude: 91, finalLongitude: -58.98 }],
+    ["longitud menor a -180", { finalLatitude: -27.46, finalLongitude: -181 }],
+    ["latitud como texto", { finalLatitude: "-27.46", finalLongitude: -58.98 }],
   ])("responde 400 VALIDATION con %s", async (_caso, punto) => {
     const trip = await tripEnCurso();
 
@@ -197,6 +197,27 @@ describe("RF-6.5: Finalizacion del viaje (POST /trips/{id}/complete)", () => {
 
     expect(res.status).toBe(400);
     expect(res.body.code).toBe("VALIDATION");
+  });
+
+  // 3b. El punto final va completo o no va: una sola coordenada -> 400 y el viaje sigue en curso
+  it.each([
+    ["solo finalLatitude", { finalLatitude: -27.46 }, "finalLongitude"],
+    ["solo finalLongitude", { finalLongitude: -58.98 }, "finalLatitude"],
+    ["solo finalLatitude sin distanceKm", { finalLatitude: -27.46 }, "finalLongitude"],
+  ])("responde 400 VALIDATION con %s", async (caso, punto, faltante) => {
+    const trip = await tripEnCurso();
+    const token = tokens.driver(trip.driverId);
+    const body = caso.includes("sin distanceKm") ? punto : { distanceKm: 6.4, ...punto };
+
+    const res = await api("POST", `/trips/${trip.id}/complete`, { token, body });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("VALIDATION");
+    expect(res.body.errors?.[0]?.field).toBe(faltante);
+
+    const consulta = await api("GET", `/trips/${trip.id}`, { token });
+    expect(consulta.body.state).toBe("IN_PROGRESS");
+    expect(completedEvents(trip.id)).toHaveLength(0);
   });
 
   // 4. Cuerpo null (400, no 500)
