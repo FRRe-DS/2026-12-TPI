@@ -2,66 +2,118 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
-  <title>Módulo M6 — Contrato OpenAPI 3.1.0 (Swagger UI)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Módulo M6 — Contrato OpenAPI 4.0.0 (Swagger UI)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css" />
   <style>
-    body { margin: 0; background: #fafafa; font-family: system-ui, sans-serif; }
+    body {
+      margin: 0;
+      background: #fafafa;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
     .topbar-m6 {
-      background: #0f172a;
-      color: #f8fafc;
+      background: #090a0f;
+      color: #f4f4f6;
       padding: 12px 24px;
       display: flex;
       justify-content: space-between;
       align-items: center;
       flex-wrap: wrap;
       gap: 12px;
-      border-bottom: 2px solid #3b82f6;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .topbar-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 0.95rem;
+    }
+    .topbar-tag {
+      font-size: 0.72rem;
+      font-weight: 500;
+      color: #a5b4fc;
+      background: rgba(99, 102, 241, 0.16);
+      border: 1px solid rgba(99, 102, 241, 0.35);
+      padding: 2px 8px;
+      border-radius: 6px;
     }
     .topbar-m6 a {
-      color: #60a5fa;
+      color: #c7d2fe;
+      background: #181b26;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      padding: 6px 12px;
+      border-radius: 8px;
       text-decoration: none;
       font-weight: 600;
-      font-size: 0.9rem;
+      font-size: 0.8rem;
+    }
+    .topbar-m6 a:hover {
+      background: #1f2330;
+      color: #fff;
     }
     .token-helper {
-      background: #1e293b;
-      color: #e2e8f0;
+      background: #12141d;
+      color: #cbd5e1;
       padding: 10px 24px;
-      font-size: 0.82rem;
+      font-size: 0.8rem;
       display: flex;
-      gap: 10px;
+      gap: 8px;
       align-items: center;
       flex-wrap: wrap;
+      border-bottom: 2px solid #6366f1;
     }
     .token-helper button {
-      background: #2563eb;
-      color: white;
-      border: none;
-      padding: 5px 10px;
-      border-radius: 6px;
+      background: #181b26;
+      color: #f4f4f6;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      padding: 6px 11px;
+      border-radius: 7px;
       cursor: pointer;
-      font-size: 0.78rem;
+      font-family: inherit;
+      font-size: 0.76rem;
       font-weight: 600;
+      transition: all 0.15s;
     }
-    .token-helper button:hover { background: #1d4ed8; }
+    .token-helper button:hover {
+      background: #6366f1;
+      border-color: #6366f1;
+      color: #fff;
+    }
+    .token-helper button.btn-danger:hover {
+      background: #f43f5e;
+      border-color: #f43f5e;
+    }
+    #token-status {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.74rem;
+      color: #34d399;
+      font-weight: 600;
+      margin-left: 4px;
+    }
   </style>
 </head>
 <body>
   <div class="topbar-m6">
-    <div>
-      <strong>📜 Módulo M6 — Especificación Interactiva OpenAPI 3.1.0</strong>
+    <div class="topbar-brand">
+      <span>📜 Módulo M6 — Contrato OpenAPI 4.0.0 (Swagger UI)</span>
+      <span class="topbar-tag">UTN FRRe • Grupo 12</span>
     </div>
     <div>
-      <a href="/">&larr; Volver al Panel Visual de Persistencia</a>
+      <a href="/">&larr; Volver al Panel Interactivo M6</a>
     </div>
   </div>
   <div class="token-helper">
-    <span>🔑 <b>Autoconfigurar Token JWT para probar endpoints:</b></span>
-    <button onclick="setRoleToken('SYSTEM')">Usar Rol SYSTEM / SERVICIO</button>
-    <button onclick="setRoleToken('DRIVER')">Usar Rol DRIVER del último viaje</button>
-    <button onclick="setRoleToken('CLIENT')">Usar Rol CLIENT del último viaje</button>
-    <button onclick="setRoleToken('OPERATOR')">Usar Rol OPERATOR</button>
-    <span id="token-status" style="color:#34d399;font-weight:600"></span>
+    <span>🔑 <b>Autoconfigurar Token Demo:</b></span>
+    <button onclick="setRoleToken('SYSTEM')">SYSTEM / SERVICIO</button>
+    <button onclick="setRoleToken('DRIVER')">DRIVER (último viaje)</button>
+    <button onclick="setRoleToken('CLIENT')">CLIENT (último viaje)</button>
+    <button onclick="setRoleToken('OPERATOR')">OPERATOR</button>
+    <button class="btn-danger" onclick="setForeignClientToken()">CLIENT ajeno (test 404)</button>
+    <span id="token-status"></span>
   </div>
   <div id="swagger-ui"></div>
   <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
@@ -77,12 +129,31 @@
     };
 
     async function setRoleToken(role) {
-      const res = await fetch('/api/demo-tokens');
-      const data = await res.json();
-      const token = data[role];
-      ui.preauthorizeApiKey('bearerAuth', token);
-      document.getElementById('token-status').innerText =
-        '✔ Autenticado como ' + role + (data.lastTripId ? ' (Último tripId: ' + data.lastTripId + ')' : '');
+      const statusEl = document.getElementById('token-status');
+      try {
+        const res = await fetch('/api/demo-tokens');
+        if (!res.ok) {
+          statusEl.style.color = '#fbbf24';
+          statusEl.innerText = '⚠ Modo demo desactivado (usá Authorize con un JWT real de M1).';
+          return;
+        }
+        const data = await res.json();
+        const token = data[role];
+        ui.preauthorizeApiKey('bearerAuth', token);
+        statusEl.style.color = '#34d399';
+        statusEl.innerText =
+          '✔ Autenticado como ' + role + (data.lastTripId ? ' (Último tripId: ' + data.lastTripId + ')' : '');
+      } catch {
+        statusEl.style.color = '#fb7185';
+        statusEl.innerText = '✖ No se pudo obtener el token demo.';
+      }
+    }
+
+    function setForeignClientToken() {
+      const statusEl = document.getElementById('token-status');
+      ui.preauthorizeApiKey('bearerAuth', 'CLIENT:c9999999-9999-4999-8999-999999999999');
+      statusEl.style.color = '#fb7185';
+      statusEl.innerText = '✔ Autenticado como CLIENT ajeno (c9999999-...) — ideal para probar 404 anti-enumeración.';
     }
   </script>
 </body>
