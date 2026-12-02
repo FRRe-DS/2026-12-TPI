@@ -2159,11 +2159,20 @@
     function mostrarErrorEnExplain(res) {
       const p = res.responseBody || {};
       const code = p.code ? ` (${escapeHtml(p.code)})` : '';
+      const detail = p.detail || p.title || 'Error';
       setExplain(
         `HTTP ${res.status}${code} — Rechazado por regla de negocio`,
-        `${escapeHtml(p.detail || p.title || 'Error')} — Revisá el <code>problem+json</code> en la Pestaña 4.`,
+        `${escapeHtml(detail)} — Revisá el <code>problem+json</code> en la Pestaña 4.`,
         'err'
       );
+      const etaBox = document.getElementById('uberEtaBox');
+      const etaTitle = document.getElementById('uberEtaTitle');
+      const etaSub = document.getElementById('uberEtaSub');
+      if (etaBox && etaTitle && etaSub) {
+        etaBox.className = 'uber-eta-box cancelled';
+        etaTitle.textContent = `✖ HTTP ${res.status}${p.code ? ` (${p.code})` : ''}`;
+        etaSub.textContent = detail;
+      }
     }
 
     async function accionArribo(probarIfMatchViejo = false) {
@@ -2195,6 +2204,11 @@
       if (!activeTrip) return;
       const url = `http://localhost:3008/api/v1/viajes/${activeTrip.id}/qr`;
       const payload = { clienteId: activeTrip.clientId, validezSegundos: 600 };
+      const etaBox = document.getElementById('uberEtaBox');
+      const etaTitle = document.getElementById('uberEtaTitle');
+      const etaSub = document.getElementById('uberEtaSub');
+      if (etaSub) etaSub.textContent = '⏳ Pidiendo código QR real a M8 (:3008)...';
+
       const started = performance.now();
       try {
         const res = await fetch(url, {
@@ -2230,21 +2244,25 @@
             `Token guardado en Redis de M8: <code>${escapeHtml(data.token)}</code>. Ahora tocá <b>Iniciar Viaje</b> para que M6 lo valide y lo queme contra M8.`,
             'ok'
           );
-          const etaSub = document.getElementById('uberEtaSub');
-          if (etaSub) etaSub.textContent = `QR real de M8 listo (${data.token.slice(0, 18)}…). Tocá Iniciar para validarlo contra M8.`;
+          if (etaBox) etaBox.className = 'uber-eta-box ok';
+          if (etaTitle) etaTitle.textContent = '✅ QR real recibido desde M8 (:3008)';
+          if (etaSub) etaSub.textContent = `Token listo (${data.token.slice(0, 22)}…). Tocá "2. Validar QR en M8 e Iniciar".`;
         } else {
-          setExplain(
-            `M8 (:3008) respondió HTTP ${res.status}`,
-            `${escapeHtml(data?.detail || data?.message || 'No se pudo generar el QR en M8.')}`,
-            'err'
-          );
+          const msg = data?.detail || data?.message || 'No se pudo generar el QR en M8.';
+          setExplain(`M8 (:3008) respondió HTTP ${res.status}`, escapeHtml(msg), 'err');
+          if (etaBox) etaBox.className = 'uber-eta-box cancelled';
+          if (etaTitle) etaTitle.textContent = `✖ M8 respondió HTTP ${res.status}`;
+          if (etaSub) etaSub.textContent = msg;
         }
       } catch {
         setExplain(
           `No se pudo conectar con M8 en http://localhost:3008`,
-          `Verificá que M8 (Grupo 10) esté levantado con <code>.\\demo-local\\levantar-demo.ps1</code>.`,
+          `El contenedor <code>g10_m8_backend</code> está detenido o todavía arrancando (al iniciarlo tarda ~10–15 segundos en levantar NestJS).`,
           'err'
         );
+        if (etaBox) etaBox.className = 'uber-eta-box cancelled';
+        if (etaTitle) etaTitle.textContent = '✖ M8 (:3008) no responde';
+        if (etaSub) etaSub.textContent = 'g10_m8_backend está apagado o todavía iniciando (esperá ~10–15 s después de prenderlo y reintentá).';
       }
     }
 
