@@ -415,13 +415,20 @@ export class TripController {
     const ifMatch = parseIfMatch(req.headers["if-match"]);
 
     const body = await parseJsonBody(req);
-    const { distanceKm, finalLatitude, finalLongitude } = body ?? {};
+    if (body === null || typeof body !== "object" || Array.isArray(body)) {
+      throw new ApiError(400, "VALIDATION", "El cuerpo debe ser un objeto JSON.");
+    }
+    const { distanceKm, finalLatitude, finalLongitude } = body;
 
-    if (typeof distanceKm !== "number" || !Number.isFinite(distanceKm) || distanceKm < 0.1) {
+    // distanceKm es opcional: si no viene, M6 la estima con el origen y el punto final (RF-6.5).
+    if (
+      distanceKm !== undefined &&
+      (typeof distanceKm !== "number" || !Number.isFinite(distanceKm) || distanceKm < 0.1)
+    ) {
       throw new ApiError(
         400,
         "VALIDATION",
-        "Datos inválidos: se requiere distanceKm (número mayor o igual a 0.1).",
+        "Datos inválidos: distanceKm debe ser un número mayor o igual a 0.1.",
         { errors: [{ field: "distanceKm", message: "debe ser mayor o igual a 0.1" }] }
       );
     }
@@ -438,6 +445,24 @@ export class TripController {
       (typeof finalLongitude !== "number" || finalLongitude < -180 || finalLongitude > 180)
     ) {
       throw new ApiError(400, "VALIDATION", "finalLongitude debe ser un número entre -180 y 180.");
+    }
+
+    // El punto final va completo o no va: con una sola coordenada la distancia estimada
+    // saldria del destino sin que nadie se entere.
+    if ((finalLatitude === undefined) !== (finalLongitude === undefined)) {
+      throw new ApiError(
+        400,
+        "VALIDATION",
+        "finalLatitude y finalLongitude se envían juntas o ninguna.",
+        {
+          errors: [
+            {
+              field: finalLatitude === undefined ? "finalLatitude" : "finalLongitude",
+              message: "falta la otra coordenada del punto final",
+            },
+          ],
+        }
+      );
     }
 
     await this.respondWithTrip(

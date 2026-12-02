@@ -315,7 +315,7 @@ describe("Ciclo de vida del viaje (integracion)", () => {
   describe("complete: validacion del cuerpo", () => {
     it.each([
       { name: "distanceKm menor a 0.1", body: { distanceKm: 0.05 } },
-      { name: "sin distanceKm", body: {} },
+      { name: "distanceKm como texto", body: { distanceKm: "6.4" } },
     ])("$name responde 400 VALIDATION y el viaje sigue en curso", async ({ body }) => {
       const { trip } = await createTrip();
       await advanceTrip(trip, "IN_PROGRESS");

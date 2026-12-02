@@ -3,6 +3,7 @@ import { TripService } from "../src/services/trip.service.js";
 import type { TripRepository } from "../src/repositories/trip.repository.js";
 import type { EventPublisherService } from "../src/services/event-publisher.service.js";
 import type { AuthContext } from "../src/middlewares/auth.middleware.js";
+import { estimateTripDistanceKm } from "../src/domain/distance.js";
 
 /**
  * RF-6.5: Finalizacion del viaje (Unitario - TripService.completeTrip)
@@ -10,6 +11,7 @@ import type { AuthContext } from "../src/middlewares/auth.middleware.js";
  * - IN_PROGRESS -> COMPLETED solo por el conductor asignado
  * - durationSeconds calculado por M6 (completedAt - startedAt) y durationMinutes solo para mostrar
  * - closure (distanceKm, durationSeconds, punto final) en el evento TripCompleted que usa M7
+ * - distanceKm informada (REPORTED) o, si no viene, estimada por M6 (ESTIMATED)
  * - 403 por rol, 404, 409 por estado, 412 por If-Match y 409 por concurrencia
  */
 describe("RF-6.5: Finalizacion del viaje (Unitario - TripService.completeTrip)", () => {
@@ -44,6 +46,10 @@ describe("RF-6.5: Finalizacion del viaje (Unitario - TripService.completeTrip)",
       driverId,
       vehicleId,
       vehicleType: "AUTO",
+      originLatitude: -27.4514,
+      originLongitude: -58.9792,
+      destinationLatitude: -27.4512,
+      destinationLongitude: -58.9866,
       state: "IN_PROGRESS",
       version: 3,
       arrivedAt: new Date("2026-11-30T11:55:00.000Z"),
@@ -150,6 +156,58 @@ describe("RF-6.5: Finalizacion del viaje (Unitario - TripService.completeTrip)",
 
     const evento = mockPublisher.publish.mock.calls[0][0];
     expect(evento.payload.closure).toEqual({ distanceKm: 3.2, durationSeconds: 900 });
+  });
+
+  // 3b. Distancia informada por el conductor: se usa tal cual y queda marcada como REPORTED
+  it("con distanceKm informada, el historial la registra como REPORTED", async () => {
+    await service.completeTrip(tripId, { distanceKm: 3.2 }, authDriver, correlationId);
+
+    expect(mockTripRepo.transitionStateAtomic).toHaveBeenCalledWith(
+      expect.objectContaining({
+        distanceKm: 3.2,
+        metadata: expect.objectContaining({ distanceKm: 3.2, distanceSource: "REPORTED" }),
+      })
+    );
+  });
+
+  // 3c. Sin distanceKm, M6 la estima: origen -> punto final (o destino) x 1.3
+  it.each([
+    [
+      "hasta el punto final informado",
+      { finalLatitude: -27.46, finalLongitude: -58.98 },
+      { latitude: -27.46, longitude: -58.98 },
+    ],
+    ["hasta el destino si no viene el punto final", {}, { latitude: -27.4512, longitude: -58.9866 }],
+    [
+      // El controlador ya responde 400 si llega una sola coordenada; el servicio igual se defiende
+      "hasta el destino si el punto final le llega incompleto",
+      { finalLatitude: -27.46 },
+      { latitude: -27.4512, longitude: -58.9866 },
+    ],
+  ])("sin distanceKm, M6 la estima desde el origen %s", async (_caso, metrics, fin) => {
+    const esperado = estimateTripDistanceKm(
+      { latitude: baseTrip.originLatitude, longitude: baseTrip.originLongitude },
+      fin
+    );
+
+    await service.completeTrip(tripId, metrics, authDriver, correlationId);
+
+    expect(mockTripRepo.transitionStateAtomic).toHaveBeenCalledWith(
+      expect.objectContaining({
+        distanceKm: esperado,
+        metadata: expect.objectContaining({ distanceKm: esperado, distanceSource: "ESTIMATED" }),
+      })
+    );
+    const evento = mockPublisher.publish.mock.calls[0][0];
+    expect(evento.payload.closure.distanceKm).toBe(esperado);
+  });
+
+  it("la estimacion usa el origen del viaje y da el valor esperado", async () => {
+    // Origen -> destino de este viaje: ~0.73 km en linea recta x 1.3 = 0.95 -> 0.9
+    await service.completeTrip(tripId, {}, authDriver, correlationId);
+
+    const evento = mockPublisher.publish.mock.calls[0][0];
+    expect(evento.payload.closure).toEqual({ distanceKm: 0.9, durationSeconds: 900 });
   });
 
   // 4. Seguridad de roles (403)

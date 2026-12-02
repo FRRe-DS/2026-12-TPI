@@ -25,7 +25,7 @@ El contrato de la API (`openapi.yaml`) está **unificado con el Grupo 5**, que t
 * **RF-6.2 (Consulta de estado):** Exposición del estado actual y resumen del viaje para clientes, conductores, operadores y servicios autorizados.
 * **RF-6.3 (Arribo del conductor):** Registro de llegada del conductor asignado al punto de retiro (`DRIVER_ARRIVED`).
 * **RF-6.4 (Inicio validado):** Inicio del viaje (`IN_PROGRESS`) tras verificar la condición acordada (código QR / token de un solo uso validado contra M8).
-* **RF-6.5 (Finalización):** Cierre del viaje (`COMPLETED`) registrando el cierre (`closure`): distancia (`distanceKm`) y duración exacta (`durationSeconds`) calculada por M6.
+* **RF-6.5 (Finalización):** Cierre del viaje (`COMPLETED`) registrando el cierre (`closure`): distancia (`distanceKm`, informada por el conductor o, si no la envía, estimada por M6) y duración exacta (`durationSeconds`) calculada por M6.
 * **RF-6.6 (Cancelación por cliente):** Cancelación con motivo del catálogo y tiempo transcurrido para evaluación de eventuales cargos en M7.
 * **RF-6.7 (Cancelación por conductor):** Cancelación con motivo justificado y bandera `requiresRedispatch` para que M5 sepa si debe buscar otro conductor.
 * **RF-6.8 (Historial de transiciones):** Registro de auditoría de solo inserción (`TripEventHistory`) con secuencia, estado de origen y destino, acción, actor, fecha/hora y motivo.
@@ -131,7 +131,7 @@ Funciona como un registro *append-only* (solo inserción). Los registros existen
 | `actorRole` | `ActorRole (Enum)` | No nulo | Rol del actor que ejecutó la acción. |
 | `reason` | `String` | Nullable (presente en cancelaciones) | Motivo del catálogo de cancelación (RF-6.6 / RF-6.7). |
 | `detail` | `String` | Nullable | Detalle libre de la cancelación. |
-| `metadata` | `JSONB` | Nullable | Datos adicionales estructurados (ej. `distanceKm` y `durationSeconds` al finalizar). |
+| `metadata` | `JSONB` | Nullable | Datos adicionales estructurados (ej. `distanceKm`, `distanceSource` y `durationSeconds` al finalizar). |
 | `createdAt` | `DateTime` | No nulo (Default: `now()`) | Marca temporal exacta de la transición. |
 
 ### 3. Tabla `IdempotencyKey` (`idempotency_keys`)
@@ -183,7 +183,7 @@ La especificación detallada de los endpoints se encuentra definida bajo el est�
 | `GET` | `/trips/{id}` | `CLIENT` y `DRIVER` del viaje, `OPERATOR`, `SYSTEM` (`clientes-be`) | Consulta el estado actual y resumen del viaje (RF-6.2). Otro módulo recibe `403 FORBIDDEN`. Devuelve `ETag` y admite `If-None-Match` → `304`. |
 | `POST` | `/trips/{id}/arrived` | `DRIVER` asignado | Registra arribo en punto de retiro (`DRIVER_ARRIVED` - RF-6.3). |
 | `POST` | `/trips/{id}/start` | `DRIVER` asignado (valida con **M8**) | Valida QR de un solo uso e inicia viaje (`IN_PROGRESS` - RF-6.4). |
-| `POST` | `/trips/{id}/complete` | `DRIVER` asignado | Cierra el viaje con la distancia informada; M6 calcula la duración desde `startedAt` (`COMPLETED` - RF-6.5). |
+| `POST` | `/trips/{id}/complete` | `DRIVER` asignado | Cierra el viaje con la distancia informada (opcional: si no viene, M6 la estima); M6 calcula la duración desde `startedAt` (`COMPLETED` - RF-6.5). |
 | `POST` | `/trips/{id}/cancel` | `CLIENT` / `DRIVER` / `OPERATOR` | Cancela el viaje con motivo obligatorio del catálogo (`CANCELLED` + `cancelledBy`), según la tabla de cancelación (RF-6.6 / RF-6.7). |
 | `GET` | `/trips/{id}/history` | `CLIENT` y `DRIVER` del viaje, `OPERATOR` | Registro de auditoría de transiciones, en orden de `sequence` (RF-6.8). `SYSTEM` recibe `403`. |
 | `GET` | `/health` | Público | Liveness: el proceso está vivo. No consulta dependencias (lo usa el `HEALTHCHECK` de Docker). |
@@ -342,7 +342,7 @@ Hay **un único evento de cancelación**. Quién canceló (`cancelledBy`), el mo
 | `driverId` | uuid | M7 liquida al conductor; M4 lo libera. |
 | `vehicleId` | uuid | Identifica el vehículo del viaje. |
 | `vehicleType` | `AUTO` \| `MOTO` | M7 aplica la tarifa del tipo de vehículo sin consultar a M3. |
-| `closure` | object | Cierre del viaje: `distanceKm` (informada por el conductor; M6 no mide distancia), `durationSeconds` (duración exacta calculada por M6, **el valor que M7 usa para tarifar**, RF-6.5 / RF-7.1) y, si el conductor las informó, `finalLatitude` y `finalLongitude`. |
+| `closure` | object | Cierre del viaje: `distanceKm` (informada por el conductor; si no la envía, M6 la estima con el origen y el punto final, ver "Decisiones de Diseño"), `durationSeconds` (duración exacta calculada por M6, **el valor que M7 usa para tarifar**, RF-6.5 / RF-7.1) y, si el conductor las informó, `finalLatitude` y `finalLongitude`. |
 | `startedAt` | date-time | Inicio real del viaje, por si M7 o M8 lo necesitan sin consultar. |
 | `completedAt` | date-time | Momento del cierre. |
 | `durationMinutes` | integer | La misma duración que `closure.durationSeconds`, redondeada (mínimo 1), **solo para mostrar**. |
@@ -383,6 +383,7 @@ Hay **un único evento de cancelación**. Quién canceló (`cancelledBy`), el mo
 | Autenticación servicio a servicio con rol `SYSTEM` y autorización por módulo (`*-be`). | M5 (`solicitud-be`) es el único módulo autorizado a invocar `POST /trips`; M2 (`clientes-be`) lista historial por `clientId` y consulta un viaje puntual por ID, y M4 (`ubicacion-be`) lista por `driverId` (RF-1.4 / RF-2.4 / RF-4.7). Cualquier otro `SYSTEM` recibe `403` al consultar un viaje por ID. Los usuarios finales no pueden crear viajes y ningún servicio puede ejecutar transiciones del ciclo de vida. |
 | El historial para M2 expone `TripSummary` sin coordenadas. | Minimiza la exposición de ubicaciones (RF-4.7 / RNF-19). |
 | Un cliente o conductor ajeno recibe `404` y no `403` al consultar un viaje. | No se revela que el viaje existe (RNF-19). |
+| **Distancia estimada (RF-6.5):** `distanceKm` es opcional al finalizar. Si el conductor no la envía, M6 usa la línea recta (Haversine) entre el origen del viaje y el punto final (`finalLatitude`/`finalLongitude`, o el destino si no vienen) × `1.3`, redondeada a un decimal y con mínimo `0.1` km. Las dos coordenadas del punto final se envían juntas o ninguna: si llega una sola, `400 VALIDATION`, para que un error del front no cambie la distancia sin que nadie se entere. El historial guarda `distanceSource` (`REPORTED` o `ESTIMATED`). | El TPI no tiene GPS que registre el recorrido y M4 no guarda trayectos; así el front del conductor no tiene que calcularla y M6 no depende de otro módulo. El factor `1.3` aproxima el desvío por calles; si el viaje se aparta mucho de la línea recta, la estimación queda por debajo. |
 | **Cancelación (RF-6.6 / RF-6.7):** cliente y conductor cancelan antes de iniciar el viaje; el operador, en cualquier estado no terminal. | Un viaje en curso solo puede cortarse por un incidente o bloqueo administrativo, que gestiona el operador. |
 | **Un solo estado de cancelación:** `CANCELLED` + `cancelledBy` (`CLIENT`, `DRIVER`, `OPERATOR`), en lugar de un estado por rol. | El estado describe la situación del viaje y el actor se registra aparte, sin duplicar la máquina de estados. |
 | **Un solo evento de cancelación:** `TripCancelled`, con `cancelledBy`, `reason` y `requiresRedispatch`. | Cada consumidor decide a partir del payload. M5 re-despacha solo si `requiresRedispatch` es `true`, y con `OPERATOR` nunca lo es, para no recibir dos pedidos de asignación por el mismo viaje. |
