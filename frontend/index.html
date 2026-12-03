@@ -2501,12 +2501,12 @@
         const foreign = await crearViajeKeycloak(genUuid(), genUuid());
 
         const cases = [
-          ['Sin token', 401, await estadoViajeKeycloak(trip, null)],
-          ['CLIENTE titular (cliente1)', 200, await estadoViajeKeycloak(trip, clientToken)],
-          ['DRIVER asignado (conductor1)', 200, await estadoViajeKeycloak(trip, driverToken)],
-          ['OPERATOR (operador1)', 200, await estadoViajeKeycloak(trip, operatorToken)],
-          ['CLIENTE sobre viaje ajeno', 404, await estadoViajeKeycloak(foreign, clientToken)],
-          ['DRIVER sobre viaje ajeno', 404, await estadoViajeKeycloak(foreign, driverToken)],
+          ['Sin token sobre viaje propio', 401, await estadoViajeKeycloak(trip, null)],
+          ['cliente1 sobre viaje propio', 200, await estadoViajeKeycloak(trip, clientToken)],
+          ['conductor1 sobre viaje propio', 200, await estadoViajeKeycloak(trip, driverToken)],
+          ['operador1 sobre viaje propio', 200, await estadoViajeKeycloak(trip, operatorToken)],
+          ['cliente1 sobre viaje ajeno', 404, await estadoViajeKeycloak(foreign, clientToken)],
+          ['conductor1 sobre viaje ajeno', 404, await estadoViajeKeycloak(foreign, driverToken)],
         ];
 
         const failed = cases.filter(([, expected, actual]) => expected !== actual).length;
@@ -2522,6 +2522,11 @@
           `<strong>Keycloak real: ${failed === 0 ? 'OK' : `${failed} caso(s) con diferencia`}</strong>` +
           `<div class="mono" style="margin:4px 0 8px">viaje ${escapeHtml(shortId(trip))} · tokens cliente1 / conductor1 / operador1</div>` +
           rows +
+          `<div class="mono" style="margin-top:8px;word-break:break-all">` +
+            `Viaje propio: ${escapeHtml(trip)}<br>Viaje ajeno: ${escapeHtml(foreign)}` +
+          `</div>` +
+          `<div style="margin-top:6px;color:var(--text-secondary)">Tokens: cliente1, conductor1 y operador1. Este botón crea dos viajes nuevos; no usa el viaje seleccionado arriba.</div>` +
+          `<button class="btn btn-ghost btn-sm" style="margin-top:8px" onclick="seleccionarViaje('${escapeHtml(trip)}', true)">Ver el viaje propio en el panel</button>` +
           (failed > 0
             ? '<div style="margin-top:8px;color:#fbbf24">Si los 200 dieron 401, M6 no está configurado con AUTH_ISSUER=http://localhost:8081. Reiniciá con modo-bloque1.sh.</div>'
             : '<div style="margin-top:8px;color:#34d399">M6 validó JWT RS256 contra el Keycloak de M6.</div>');
