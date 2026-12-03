@@ -1576,6 +1576,18 @@
                 <button class="btn btn-ghost btn-sm" onclick="probarListado('OPERATOR')">GET /trips</button>
               </div>
             </div>
+
+            <div class="perm-row">
+              <div class="perm-info">
+                <strong>🔐 Validación real con Keycloak</strong>
+                <span>Pide tokens a <code>:8081</code> y repite <code>401/200/404</code></span>
+              </div>
+              <div class="perm-actions">
+                <button class="btn btn-purple btn-sm" onclick="validarMatrizConKeycloak()">Validar con Keycloak</button>
+              </div>
+            </div>
+
+            <div id="keycloakCheckResult" style="display:none;padding:10px 12px;border:1px solid var(--border);border-radius:10px;font-size:0.78rem"></div>
           </div>
         </div>
 
@@ -1848,6 +1860,15 @@
       CLIENT_OTHER: 'c9999999-9999-4999-8999-999999999999',
       DRIVER_OTHER: 'd8888888-8888-4888-8888-888888888888',
     };
+
+    // Usuarios del realm de M6 (keycloak/realm-config) para la validación real.
+    const KEYCLOAK_DEMO = {
+      URL: 'http://localhost:8081/realms/ds-2026-realm/protocol/openid-connect/token',
+      CLIENT: { id: 'c1e00000-0000-4000-8000-000000000001', user: 'cliente1' },
+      DRIVER: { id: 'c0d00000-0000-4000-8000-000000000001', user: 'conductor1' },
+      OPERATOR: { id: '0be00000-0000-4000-8000-000000000001', user: 'operador1' },
+    };
+    const keycloakTokenCache = {};
 
     let selectedVehicleType = 'AUTO';
     let selectedCancelRole = 'CLIENT';
@@ -2410,6 +2431,103 @@
       if (res.status === 403) expl += ' RF-6.8: <code>SYSTEM</code> no puede consultar el historial.';
       if (res.status === 404) expl += ' Anti-enumeración: un usuario ajeno recibe <code>404</code>.';
       renderPermResult(res, `HTTP ${res.status} — ${actor.label}`, expl, tone);
+    }
+
+    async function getKeycloakToken(role) {
+      if (keycloakTokenCache[role]) return keycloakTokenCache[role];
+      const user = KEYCLOAK_DEMO[role]?.user;
+      if (!user) throw new Error(`Rol Keycloak desconocido: ${role}`);
+
+      const res = await fetch(KEYCLOAK_DEMO.URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'password',
+          client_id: 'm6-desarrollo',
+          username: user,
+          password: `${user}-contrasena-de-desarrollo`,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.access_token) {
+        throw new Error(`Keycloak no emitió token para ${user} (HTTP ${res.status})`);
+      }
+      keycloakTokenCache[role] = data.access_token;
+      return data.access_token;
+    }
+
+    async function crearViajeKeycloak(clientId, driverId) {
+      const res = await fetch('/api/trips', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requestId: genUuid(),
+          clientId,
+          driverId,
+          vehicleId: genUuid(),
+          vehicleType: 'AUTO',
+          originLatitude: -27.4514,
+          originLongitude: -58.9792,
+          destinationLatitude: -27.4512,
+          destinationLongitude: -58.9866,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.trip?.id) {
+        throw new Error(`No se pudo crear el viaje de prueba (HTTP ${res.status})`);
+      }
+      return data.trip.id;
+    }
+
+    async function estadoViajeKeycloak(tripId, token) {
+      const headers = token ? { Authorization: `Bearer ${token}` } : {};
+      const res = await fetch(`/api/v1/trips/${tripId}`, { headers });
+      return res.status;
+    }
+
+    async function validarMatrizConKeycloak() {
+      const box = document.getElementById('keycloakCheckResult');
+      box.style.display = 'block';
+      box.innerHTML = '<strong>Consultando Keycloak (:8081)...</strong>';
+
+      try {
+        const [clientToken, driverToken, operatorToken] = await Promise.all([
+          getKeycloakToken('CLIENT'),
+          getKeycloakToken('DRIVER'),
+          getKeycloakToken('OPERATOR'),
+        ]);
+
+        const trip = await crearViajeKeycloak(KEYCLOAK_DEMO.CLIENT.id, KEYCLOAK_DEMO.DRIVER.id);
+        const foreign = await crearViajeKeycloak(genUuid(), genUuid());
+
+        const cases = [
+          ['Sin token', 401, await estadoViajeKeycloak(trip, null)],
+          ['CLIENTE titular (cliente1)', 200, await estadoViajeKeycloak(trip, clientToken)],
+          ['DRIVER asignado (conductor1)', 200, await estadoViajeKeycloak(trip, driverToken)],
+          ['OPERATOR (operador1)', 200, await estadoViajeKeycloak(trip, operatorToken)],
+          ['CLIENTE sobre viaje ajeno', 404, await estadoViajeKeycloak(foreign, clientToken)],
+          ['DRIVER sobre viaje ajeno', 404, await estadoViajeKeycloak(foreign, driverToken)],
+        ];
+
+        const failed = cases.filter(([, expected, actual]) => expected !== actual).length;
+        const rows = cases.map(([label, expected, actual]) => {
+          const ok = expected === actual;
+          return `<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0">
+            <span>${ok ? '✅' : '❌'} ${escapeHtml(label)}</span>
+            <span class="mono">HTTP ${actual} ${ok ? '' : `(esperado ${expected})`}</span>
+          </div>`;
+        }).join('');
+
+        box.innerHTML =
+          `<strong>Keycloak real: ${failed === 0 ? 'OK' : `${failed} caso(s) con diferencia`}</strong>` +
+          `<div class="mono" style="margin:4px 0 8px">viaje ${escapeHtml(shortId(trip))} · tokens cliente1 / conductor1 / operador1</div>` +
+          rows +
+          (failed > 0
+            ? '<div style="margin-top:8px;color:#fbbf24">Si los 200 dieron 401, M6 no está configurado con AUTH_ISSUER=http://localhost:8081. Reiniciá con modo-bloque1.sh.</div>'
+            : '<div style="margin-top:8px;color:#34d399">M6 validó JWT RS256 contra el Keycloak de M6.</div>');
+      } catch (err) {
+        box.innerHTML = `<strong>❌ No se pudo validar con Keycloak</strong><div class="mono" style="margin-top:4px">${escapeHtml(err?.message || err)}</div>`;
+      }
     }
 
     async function probarEtag304() {

@@ -100,7 +100,16 @@ Resultado esperado:
 
 ## Prueba de autenticación real con Keycloak
 
-En el Bloque 1, ejecutar:
+En el Bloque 1, dentro de **M6 → Consulta y Permisos**, usar el botón **Validar con Keycloak**. El panel pide tokens reales a Keycloak (`:8081`) para `cliente1`, `conductor1` y `operador1`, y muestra en la misma matriz:
+
+- sin token → `401`;
+- CLIENTE titular → `200`;
+- DRIVER asignado → `200`;
+- OPERATOR → `200`;
+- CLIENTE sobre viaje ajeno → `404`;
+- DRIVER sobre viaje ajeno → `404`.
+
+También se puede hacer desde bash:
 
 ```bash
 bash demo-ecosistema/demo-keycloak-m6.sh

@@ -172,7 +172,9 @@ node demo-ecosistema/ecosistema-app.mjs
 
 ### 5. Autenticación real con Keycloak (M6)
 
-El panel usa `ENABLE_DEMO_AUTH=true` para la demo, pero el backend también valida JWT reales de Keycloak. Para mostrarlo:
+El panel usa `ENABLE_DEMO_AUTH=true` para la demo, pero el backend también valida JWT reales de Keycloak. En **M6 → Consulta y Permisos** hay un botón **Validar con Keycloak** que pide tokens reales a `:8081` y repite `401/200/404` en el mismo panel.
+
+También se puede hacer desde bash:
 
 ```bash
 bash demo-ecosistema/demo-keycloak-m6.sh
