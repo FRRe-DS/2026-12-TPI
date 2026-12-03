@@ -3,432 +3,3137 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Módulo M6 — Explorador de Persistencia y Ciclo de Vida</title>
+  <title>Módulo M6 — Viajes y Ciclo de Vida (UTN • Grupo 12)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
     :root {
-      --bg: #0b0f19;
-      --surface: #111827;
-      --surface-2: #1f2937;
-      --border: #374151;
-      --text: #f9fafb;
-      --muted: #9ca3af;
-      --accent: #3b82f6;
-      --accent-hover: #2563eb;
-      --success: #10b981;
-      --warning: #f59e0b;
-      --danger: #ef4444;
-      --purple: #8b5cf6;
+      --bg-base: #090a0f;
+      --bg-surface: #12141d;
+      --bg-elevated: #181b26;
+      --bg-hover: #1f2330;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text-primary: #f4f4f6;
+      --text-secondary: #9499ad;
+      --text-muted: #63687a;
+
+      --accent: #6366f1;
+      --accent-glow: rgba(99, 102, 241, 0.16);
+
+      --sky: #38bdf8;
+      --sky-bg: rgba(56, 189, 248, 0.09);
+      --sky-border: rgba(56, 189, 248, 0.3);
+
+      --emerald: #10b981;
+      --emerald-bg: rgba(16, 185, 129, 0.09);
+      --emerald-border: rgba(16, 185, 129, 0.3);
+
+      --amber: #f59e0b;
+      --amber-bg: rgba(245, 158, 11, 0.09);
+      --amber-border: rgba(245, 158, 11, 0.3);
+
+      --violet: #a855f7;
+      --violet-bg: rgba(168, 85, 247, 0.09);
+      --violet-border: rgba(168, 85, 247, 0.3);
+
+      --rose: #f43f5e;
+      --rose-bg: rgba(244, 63, 94, 0.09);
+      --rose-border: rgba(244, 63, 94, 0.3);
     }
+
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #2a2e3d; border-radius: 999px; }
+
     body {
-      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      padding: 24px;
-      line-height: 1.5;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: var(--bg-base);
+      background-image:
+        radial-gradient(at 15% 0%, rgba(99, 102, 241, 0.12) 0px, transparent 45%),
+        radial-gradient(at 85% 0%, rgba(16, 185, 129, 0.07) 0px, transparent 40%);
+      color: var(--text-primary);
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
     }
-    .header {
+
+    code, .mono { font-family: 'JetBrains Mono', Consolas, monospace; }
+
+    /* ==========================================
+       NAVBAR COMPACTA
+       ========================================== */
+    .navbar {
+      background: rgba(18, 20, 29, 0.86);
+      backdrop-filter: blur(16px);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 50;
+    }
+
+    .navbar-inner {
+      max-width: 1420px;
+      margin: 0 auto;
+      padding: 8px 24px;
       display: flex;
-      justify-content: space-between;
-      align-items: center;
-      background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
-      border: 1px solid var(--border);
-      padding: 20px 24px;
-      border-radius: 14px;
-      margin-bottom: 24px;
       flex-wrap: wrap;
-      gap: 16px;
-    }
-    .header h1 { font-size: 1.35rem; font-weight: 700; display: flex; align-items: center; gap: 10px; }
-    .header p { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
-    .badge-db {
-      background: rgba(16, 185, 129, 0.15);
-      color: #34d399;
-      border: 1px solid rgba(16, 185, 129, 0.4);
-      padding: 4px 10px;
-      border-radius: 999px;
-      font-size: 0.75rem;
-      font-weight: 600;
-    }
-    .actions-bar { display: flex; gap: 10px; flex-wrap: wrap; }
-    button, a.btn-link {
-      background: var(--accent);
-      color: white;
-      border: none;
-      padding: 9px 15px;
-      border-radius: 8px;
-      font-weight: 600;
-      font-size: 0.85rem;
-      cursor: pointer;
-      transition: all 0.15s;
-      text-decoration: none;
-      display: inline-flex;
       align-items: center;
-    }
-    button:hover, a.btn-link:hover { background: var(--accent-hover); transform: translateY(-1px); }
-    button.secondary, a.btn-link.secondary { background: var(--surface-2); border: 1px solid var(--border); color: var(--text); }
-    button.secondary:hover, a.btn-link.secondary:hover { background: #374151; }
-    button.success { background: var(--success); }
-    button.warning { background: var(--warning); color: #111827; }
-    button.danger { background: var(--danger); }
-    button.sm { padding: 5px 10px; font-size: 0.75rem; border-radius: 6px; }
-
-    .stats {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-      gap: 14px;
-      margin-bottom: 24px;
-    }
-    .stat-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      padding: 16px;
-      border-radius: 12px;
-    }
-    .stat-card .label { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; }
-    .stat-card .val { font-size: 1.7rem; font-weight: 700; margin-top: 4px; }
-
-    .toast {
-      display: none;
-      padding: 12px 18px;
-      border-radius: 10px;
-      margin-bottom: 20px;
-      font-weight: 500;
-      font-size: 0.9rem;
-    }
-    .toast.ok { display: block; background: rgba(16, 185, 129, 0.15); border: 1px solid var(--success); color: #6ee7b7; }
-    .toast.err { display: block; background: rgba(239, 68, 68, 0.15); border: 1px solid var(--danger); color: #fca5a5; }
-
-    .section {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      margin-bottom: 24px;
-      overflow: hidden;
-    }
-    .section-header {
-      padding: 16px 20px;
-      border-bottom: 1px solid var(--border);
-      display: flex;
       justify-content: space-between;
-      align-items: center;
-      background: rgba(255,255,255,0.02);
+      gap: 10px;
     }
-    .section-header h2 { font-size: 1.05rem; display: flex; align-items: center; gap: 8px; }
-    .table-wrap { overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; text-align: left; font-size: 0.84rem; }
-    th {
-      background: #0f172a;
-      color: var(--muted);
-      font-weight: 600;
-      padding: 12px 14px;
-      border-bottom: 1px solid var(--border);
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
       white-space: nowrap;
     }
-    td {
-      padding: 12px 14px;
-      border-bottom: 1px solid rgba(55, 65, 81, 0.5);
-      vertical-align: middle;
+
+    .brand-icon {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 12px rgba(99, 102, 241, 0.35);
     }
-    tr:hover td { background: rgba(255, 255, 255, 0.02); }
-    .mono {
-      font-family: 'Cascadia Code', 'Fira Code', monospace;
-      font-size: 0.78rem;
-      background: rgba(255,255,255,0.06);
-      padding: 3px 6px;
-      border-radius: 5px;
-      color: #cbd5e1;
+
+    .brand-icon svg { width: 17px; height: 17px; color: #fff; }
+    .brand-title { font-size: 0.94rem; font-weight: 700; letter-spacing: -0.02em; }
+    .brand-tag {
+      font-size: 0.7rem;
+      color: var(--text-secondary);
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border);
+      padding: 2px 7px;
+      border-radius: 6px;
     }
-    .state-badge {
-      display: inline-block;
+
+    .nav-tabs {
+      order: 3;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: #0c0e14;
+      border: 1px solid var(--border);
+      padding: 4px;
+      border-radius: 10px;
+      overflow-x: auto;
+    }
+
+    .nav-tab {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 0.8rem;
+      font-weight: 600;
+      padding: 6px 13px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: all 0.15s;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      white-space: nowrap;
+    }
+
+    .nav-tab:hover { color: var(--text-primary); }
+    .nav-tab.active {
+      background: var(--bg-elevated);
+      color: #fff;
+      border-color: var(--border-strong);
+    }
+
+    .tab-num {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.69rem;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--text-secondary);
+    }
+    .nav-tab.active .tab-num { background: var(--accent); color: #fff; }
+
+    .tab-count {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.67rem;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(99, 102, 241, 0.18);
+      color: #a5b4fc;
+    }
+
+    .nav-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: #34d399;
+      background: rgba(16, 185, 129, 0.1);
+      border: 1px solid rgba(16, 185, 129, 0.25);
       padding: 4px 10px;
       border-radius: 999px;
-      font-size: 0.73rem;
-      font-weight: 700;
-      letter-spacing: 0.02em;
+      white-space: nowrap;
     }
-    .st-PENDING_ARRIVAL { background: rgba(245, 158, 11, 0.18); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4); }
-    .st-DRIVER_ARRIVED { background: rgba(59, 130, 246, 0.18); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.4); }
-    .st-IN_PROGRESS { background: rgba(139, 92, 246, 0.2); color: #c084fc; border: 1px solid rgba(139, 92, 246, 0.45); }
-    .st-COMPLETED { background: rgba(16, 185, 129, 0.18); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4); }
-    .st-CANCELLED { background: rgba(239, 68, 68, 0.18); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.4); }
 
-    .transition-btns { display: flex; gap: 6px; flex-wrap: wrap; }
-    .empty { padding: 32px; text-align: center; color: var(--muted); }
+    .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--emerald);
+      box-shadow: 0 0 8px var(--emerald);
+    }
+
+    .status-pill.warn { color: #fbbf24; background: var(--amber-bg); border-color: var(--amber-border); }
+    .status-pill.warn .status-dot { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+    .status-pill.offline { color: #fb7185; background: var(--rose-bg); border-color: var(--rose-border); }
+    .status-pill.offline .status-dot { background: var(--rose); box-shadow: 0 0 8px var(--rose); }
+
+    .btn-ghost {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      font-family: inherit;
+      padding: 5px 11px;
+      border-radius: 7px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      transition: all 0.15s;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .btn-ghost:hover { color: var(--text-primary); border-color: var(--border-strong); background: var(--bg-elevated); }
+
+    /* ==========================================
+       CONTENEDOR PRINCIPAL
+       ========================================== */
+    .container {
+      max-width: 1420px;
+      margin: 16px auto 0;
+      padding: 0 24px 24px;
+    }
+
+    .demo-alert {
+      display: none;
+      margin-bottom: 12px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: var(--amber-bg);
+      border: 1px solid var(--amber-border);
+      color: #fde68a;
+      font-size: 0.8rem;
+    }
+    .demo-alert.show { display: block; }
+
+    .section-view { display: none; animation: fade 0.16s ease-out; }
+    .section-view.active { display: block; }
+    @keyframes fade { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+
+    .two-col {
+      display: grid;
+      grid-template-columns: 370px 1fr;
+      gap: 16px;
+      align-items: start;
+    }
+
+    .two-col-perm {
+      display: grid;
+      grid-template-columns: 440px 1fr;
+      gap: 16px;
+      align-items: start;
+    }
+
+    @media (max-width: 980px) {
+      .two-col, .two-col-perm { grid-template-columns: 1fr; }
+    }
+
+    .panel-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.25);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .panel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 9px;
+      border-bottom: 1px solid var(--border);
+      gap: 8px;
+    }
+
+    .panel-title {
+      font-size: 0.74rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-secondary);
+    }
+
+    .panel-meta {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.7rem;
+      color: #a5b4fc;
+      background: var(--accent-glow);
+      border: 1px solid rgba(99, 102, 241, 0.25);
+      padding: 2px 7px;
+      border-radius: 6px;
+    }
+
+    .divider {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 2px 0;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.66rem;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 5px;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    .b-green { background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.32); }
+    .b-sky { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.32); }
+    .b-amber { background: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.32); }
+    .b-purple { background: rgba(168, 85, 247, 0.16); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.32); }
+    .b-red { background: rgba(244, 63, 94, 0.16); color: #fb7185; border: 1px solid rgba(244, 63, 94, 0.32); }
+    .b-indigo { background: rgba(99, 102, 241, 0.18); color: #a5b4fc; border: 1px solid rgba(99, 102, 241, 0.35); }
+    .b-muted { background: rgba(255, 255, 255, 0.06); color: var(--text-secondary); border: 1px solid var(--border); }
+
+    .chip {
+      display: inline-block;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.68rem;
+      color: var(--text-secondary);
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      padding: 2px 7px;
+      border-radius: 5px;
+    }
+
+    /* ==========================================
+       CONTROLES COMPACTOS
+       ========================================== */
+    .input, .select {
+      width: 100%;
+      background: #0c0e14;
+      border: 1px solid var(--border-strong);
+      color: var(--text-primary);
+      font-family: inherit;
+      font-size: 0.8rem;
+      padding: 7px 10px;
+      border-radius: 8px;
+      outline: none;
+    }
+    .input:focus, .select:focus { border-color: var(--accent); }
+    .input.mono { font-family: 'JetBrains Mono', monospace; font-size: 0.76rem; }
+
+    .seg-group { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .seg-group.three { grid-template-columns: repeat(3, 1fr); }
+
+    .seg-btn {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 7px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.14s;
+    }
+    .seg-btn:hover { color: var(--text-primary); border-color: var(--border-strong); }
+    .seg-btn.active { background: var(--accent-glow); border-color: var(--accent); color: #fff; }
+
+    .btn {
+      border: 1px solid transparent;
+      font-family: inherit;
+      font-size: 0.8rem;
+      font-weight: 600;
+      padding: 8px 14px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.14s;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-primary { background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%); color: #fff; }
+    .btn-primary:hover:not(:disabled) { filter: brightness(1.08); }
+    .btn-emerald { background: rgba(16, 185, 129, 0.16); border-color: var(--emerald-border); color: #34d399; }
+    .btn-emerald:hover:not(:disabled) { background: rgba(16, 185, 129, 0.25); }
+    .btn-sky { background: rgba(56, 189, 248, 0.16); border-color: var(--sky-border); color: #7dd3fc; }
+    .btn-sky:hover:not(:disabled) { background: rgba(56, 189, 248, 0.25); }
+    .btn-amber { background: rgba(245, 158, 11, 0.16); border-color: var(--amber-border); color: #fbbf24; }
+    .btn-amber:hover:not(:disabled) { background: rgba(245, 158, 11, 0.25); }
+    .btn-rose { background: rgba(244, 63, 94, 0.16); border-color: var(--rose-border); color: #fb7185; }
+    .btn-rose:hover:not(:disabled) { background: rgba(244, 63, 94, 0.25); }
+    .btn-purple { background: rgba(168, 85, 247, 0.16); border-color: var(--violet-border); color: #c084fc; }
+    .btn-purple:hover:not(:disabled) { background: rgba(168, 85, 247, 0.25); }
+    .btn-sm { padding: 5px 10px; font-size: 0.73rem; }
+
+    /* ==========================================
+       EXPLAIN BOX + STEPPER + ACCIÓN CONTEXTUAL
+       ========================================== */
+    .explain-box {
+      background: rgba(99, 102, 241, 0.08);
+      border: 1px solid rgba(99, 102, 241, 0.25);
+      border-radius: 10px;
+      padding: 10px 14px;
+    }
+    .explain-box.ok { background: var(--emerald-bg); border-color: var(--emerald-border); }
+    .explain-box.warn { background: var(--amber-bg); border-color: var(--amber-border); }
+    .explain-box.err { background: var(--rose-bg); border-color: var(--rose-border); }
+    .explain-box h3 { font-size: 0.85rem; font-weight: 600; color: #f8fafc; margin-bottom: 2px; }
+    .explain-box p { font-size: 0.77rem; color: #cbd5e1; line-height: 1.4; }
+
+    .stepper {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+    @media (max-width: 680px) { .stepper { grid-template-columns: repeat(2, 1fr); } }
+
+    .step-node {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .step-node .step-label { font-family: 'JetBrains Mono', monospace; font-size: 0.68rem; font-weight: 600; color: var(--text-muted); }
+    .step-node .step-time { font-family: 'JetBrains Mono', monospace; font-size: 0.67rem; color: var(--text-secondary); }
+    .step-node.done { background: var(--emerald-bg); border-color: var(--emerald-border); }
+    .step-node.done .step-label { color: #34d399; }
+    .step-node.current { background: var(--accent-glow); border-color: var(--accent); }
+    .step-node.current .step-label { color: #c7d2fe; }
+    .step-node.cancelled { background: var(--rose-bg); border-color: var(--rose-border); }
+    .step-node.cancelled .step-label { color: #fb7185; }
+
+    .summary-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 20px;
+      align-items: center;
+      background: #0c0e14;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 0.78rem;
+    }
+    .sum-item { display: flex; align-items: center; gap: 6px; }
+    .sum-k { color: var(--text-muted); font-size: 0.71rem; text-transform: uppercase; font-weight: 600; }
+
+    .action-card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      border-radius: 11px;
+      padding: 13px 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      box-shadow: inset 3px 0 0 var(--accent);
+    }
+    .action-card.cancel-card {
+      border-color: rgba(244, 63, 94, 0.25);
+      box-shadow: inset 3px 0 0 var(--rose);
+    }
+    .action-card.done-card {
+      border-color: var(--emerald-border);
+      box-shadow: inset 3px 0 0 var(--emerald);
+      background: linear-gradient(90deg, rgba(16, 185, 129, 0.08) 0%, var(--bg-elevated) 70%);
+    }
+    .action-card.cancelled-card {
+      border-color: var(--rose-border);
+      box-shadow: inset 3px 0 0 var(--rose);
+      background: linear-gradient(90deg, rgba(244, 63, 94, 0.08) 0%, var(--bg-elevated) 70%);
+    }
+
+    .action-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .action-title { font-size: 0.85rem; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    .action-controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .action-controls .input, .action-controls .select { flex: 1; min-width: 150px; }
+
+    .trip-picker-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 290px;
+      overflow-y: auto;
+    }
+
+    .trip-pick {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      text-align: left;
+      color: var(--text-primary);
+      font-family: inherit;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      transition: all 0.13s;
+    }
+    .trip-pick:hover { background: var(--bg-hover); border-color: var(--border-strong); }
+    .trip-pick.active { border-color: var(--accent); background: var(--accent-glow); }
+
+    .footer-toggle {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-top: 6px;
+      border-top: 1px solid var(--border);
+      font-size: 0.74rem;
+      color: var(--text-secondary);
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .toggle-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    /* ==========================================
+       ICONOS DE AYUDA (?) + POPOVER FLOTANTE
+       ========================================== */
+    .help-btn {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      border: 1px solid rgba(165, 180, 252, 0.38);
+      background: rgba(99, 102, 241, 0.14);
+      color: #c7d2fe;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.68rem;
+      font-weight: 700;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: all 0.14s;
+      vertical-align: middle;
+    }
+    .help-btn:hover, .help-btn:focus {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      outline: none;
+      transform: scale(1.08);
+    }
+
+    .help-popover {
+      position: fixed;
+      z-index: 999;
+      max-width: 310px;
+      background: #141724;
+      border: 1px solid rgba(129, 140, 248, 0.45);
+      border-radius: 10px;
+      padding: 10px 13px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(4px);
+      transition: opacity 0.14s ease, transform 0.14s ease;
+    }
+    .help-popover.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    .help-popover-title {
+      font-size: 0.76rem;
+      font-weight: 700;
+      color: #e0e7ff;
+      margin-bottom: 4px;
+    }
+    .help-popover-body {
+      font-size: 0.74rem;
+      color: #cbd5e1;
+      line-height: 1.45;
+    }
+
+    .step-human {
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    /* ==========================================
+       PISTA ANIMADA DE VEHÍCULO (AUTO / MOTO)
+       ========================================== */
+    .route-stage {
+      position: relative;
+      background: linear-gradient(180deg, #0d1018 0%, #111521 100%);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 12px 18px 10px;
+      overflow: hidden;
+    }
+
+    .route-labels {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.7rem;
+      color: var(--text-secondary);
+      margin-bottom: 18px;
+      gap: 8px;
+    }
+
+    .route-labels span {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 44%;
+    }
+
+    .route-track {
+      position: relative;
+      height: 26px;
+      display: flex;
+      align-items: center;
+      margin: 0 12px;
+    }
+
+    .route-road {
+      position: relative;
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: #1f2436;
+      overflow: hidden;
+    }
+
+    .route-dashes {
+      position: absolute;
+      inset: 0;
+      background: repeating-linear-gradient(
+        90deg,
+        transparent 0 10px,
+        rgba(255, 255, 255, 0.16) 10px 18px
+      );
+      background-size: 28px 100%;
+      opacity: 0.45;
+    }
+
+    .route-stage.moving .route-dashes {
+      animation: roadScroll 0.85s linear infinite;
+      opacity: 0.85;
+    }
+
+    @keyframes roadScroll {
+      from { background-position: 0 0; }
+      to { background-position: -28px 0; }
+    }
+
+    .route-progress {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 12%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #6366f1 0%, #38bdf8 100%);
+      transition: width 0.85s cubic-bezier(0.22, 1, 0.36, 1), background 0.3s;
+    }
+
+    .route-stage.state-COMPLETED .route-progress {
+      background: linear-gradient(90deg, #10b981 0%, #34d399 100%);
+    }
+
+    .route-stage.state-CANCELLED .route-progress {
+      background: linear-gradient(90deg, #f43f5e 0%, #fb7185 100%);
+    }
+
+    .route-pin {
+      position: absolute;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #181b26;
+      border: 2px solid #475569;
+      z-index: 2;
+      transition: all 0.3s;
+    }
+
+    .route-pin.pin-pickup { left: 34%; }
+    .route-pin.pin-end { left: 100%; }
+    .route-pin.reached { border-color: #34d399; background: #10b981; box-shadow: 0 0 10px rgba(16, 185, 129, 0.65); }
+    .route-pin.waiting { border-color: #38bdf8; background: #38bdf8; box-shadow: 0 0 12px rgba(56, 189, 248, 0.85); }
+
+    .vehicle-actor {
+      position: absolute;
+      top: 50%;
+      left: 12%;
+      transform: translate(-50%, -62%);
+      z-index: 4;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 38px;
+      height: 26px;
+      border-radius: 999px;
+      background: #181c2b;
+      border: 1px solid rgba(129, 140, 248, 0.55);
+      box-shadow: 0 0 16px rgba(99, 102, 241, 0.45);
+      color: #c7d2fe;
+      transition: left 0.85s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.3s, box-shadow 0.3s, color 0.3s;
+    }
+
+    .route-stage.moving .vehicle-actor {
+      animation: carDrive 0.42s ease-in-out infinite alternate;
+    }
+
+    .route-stage.state-DRIVER_ARRIVED .vehicle-actor {
+      border-color: rgba(56, 189, 248, 0.8);
+      box-shadow: 0 0 18px rgba(56, 189, 248, 0.6);
+      color: #7dd3fc;
+      animation: carPulse 1.4s ease-in-out infinite;
+    }
+
+    .route-stage.state-COMPLETED .vehicle-actor {
+      border-color: rgba(16, 185, 129, 0.85);
+      box-shadow: 0 0 18px rgba(16, 185, 129, 0.55);
+      color: #34d399;
+    }
+
+    .route-stage.state-CANCELLED .vehicle-actor {
+      border-color: rgba(244, 63, 94, 0.85);
+      box-shadow: 0 0 18px rgba(244, 63, 94, 0.55);
+      color: #fb7185;
+    }
+
+    @keyframes carDrive {
+      from { transform: translate(-50%, -62%) translateY(0px); }
+      to { transform: translate(-50%, -62%) translateY(-2.5px); }
+    }
+
+    @keyframes carPulse {
+      0%, 100% { box-shadow: 0 0 10px rgba(56, 189, 248, 0.35); }
+      50% { box-shadow: 0 0 22px rgba(56, 189, 248, 0.85); }
+    }
+
+    /* ==========================================
+       PESTAÑA 5: MAPA EN VIVO ESTILO UBER
+       ========================================== */
+    .uber-layout {
+      display: grid;
+      grid-template-columns: 1fr 400px;
+      gap: 18px;
+      align-items: stretch;
+      min-height: calc(100vh - 150px);
+    }
+
+    @media (max-width: 980px) {
+      .uber-layout { grid-template-columns: 1fr; min-height: auto; }
+    }
+
+    .map-card {
+      position: relative;
+      background: #0b0e17;
+      border: 1px solid var(--border-strong);
+      border-radius: 16px;
+      overflow: hidden;
+      min-height: 600px;
+      height: calc(100vh - 150px);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .map-topbar {
+      position: absolute;
+      top: 14px;
+      left: 14px;
+      right: 14px;
+      z-index: 10;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      pointer-events: none;
+      flex-wrap: wrap;
+    }
+
+    .map-pill {
+      pointer-events: auto;
+      background: rgba(12, 14, 22, 0.88);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 999px;
+      padding: 7px 15px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: #f8fafc;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+    }
+
+    .map-svg {
+      width: 100%;
+      height: 100%;
+      min-height: 600px;
+      display: block;
+    }
+
+    #leafletMap {
+      width: 100%;
+      height: 100%;
+      min-height: 600px;
+      background: #0b0e17;
+      z-index: 1;
+    }
+
+    .leaflet-container {
+      background: #0b0e17 !important;
+      font-family: 'Inter', system-ui, sans-serif !important;
+    }
+
+    /* Convierte los tiles gratuitos de OpenStreetMap a modo oscuro estilo Uber sin afectar rutas ni auto */
+    .leaflet-tile-pane {
+      filter: invert(100%) hue-rotate(190deg) brightness(86%) contrast(95%) saturate(65%);
+    }
+
+    .leaflet-control-zoom a {
+      background: rgba(12, 14, 22, 0.9) !important;
+      color: #e2e8f0 !important;
+      border-color: rgba(255, 255, 255, 0.14) !important;
+    }
+    .leaflet-control-zoom a:hover {
+      background: #1e293b !important;
+      color: #fff !important;
+    }
+
+    .leaflet-control-attribution {
+      background: rgba(12, 14, 22, 0.72) !important;
+      color: #64748b !important;
+      font-size: 10px !important;
+    }
+
+    .leaflet-control-attribution a {
+      color: #94a3b8 !important;
+    }
+
+    .uber-pin-origin {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #38bdf8;
+      border: 3px solid #0b0e17;
+      box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.35), 0 0 16px rgba(56, 189, 248, 0.9);
+      position: relative;
+    }
+
+    .uber-pin-origin.pulsing::after {
+      content: '';
+      position: absolute;
+      inset: -10px;
+      border-radius: 50%;
+      border: 2px solid #38bdf8;
+      animation: pinRadar 1.7s ease-out infinite;
+    }
+
+    @keyframes pinRadar {
+      0% { transform: scale(0.55); opacity: 0.95; }
+      100% { transform: scale(1.9); opacity: 0; }
+    }
+
+    .uber-pin-dest {
+      width: 18px;
+      height: 18px;
+      border-radius: 4px;
+      background: #10b981;
+      border: 3px solid #0b0e17;
+      box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.3), 0 0 16px rgba(16, 185, 129, 0.9);
+    }
+
+    .uber-pin-label {
+      background: rgba(12, 14, 22, 0.92) !important;
+      border: 1px solid rgba(255, 255, 255, 0.16) !important;
+      color: #f8fafc !important;
+      font-size: 11px !important;
+      font-weight: 600 !important;
+      border-radius: 6px !important;
+      padding: 3px 8px !important;
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45) !important;
+    }
+
+    .uber-pin-label::before {
+      display: none !important;
+    }
+
+    .uber-vehicle-wrap {
+      width: 48px;
+      height: 48px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+
+    .uber-vehicle-rot {
+      width: 44px;
+      height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.75)) drop-shadow(0 0 10px rgba(99, 102, 241, 0.65));
+      will-change: transform;
+    }
+
+    .route-pill-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .route-pill-btn {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 0.76rem;
+      font-weight: 600;
+      padding: 8px 11px;
+      border-radius: 9px;
+      cursor: pointer;
+      text-align: left;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      transition: all 0.14s;
+    }
+
+    .route-pill-btn:hover {
+      color: var(--text-primary);
+      border-color: var(--border-strong);
+      background: var(--bg-hover);
+    }
+
+    .route-pill-btn.active {
+      background: var(--accent-glow);
+      border-color: var(--accent);
+      color: #fff;
+    }
+
+    .uber-route-bg {
+      fill: none;
+      stroke: rgba(99, 102, 241, 0.28);
+      stroke-width: 12;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .uber-route-line {
+      fill: none;
+      stroke: #38bdf8;
+      stroke-width: 6;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      filter: drop-shadow(0 0 8px rgba(56, 189, 248, 0.8));
+    }
+
+    .uber-route-approach {
+      fill: none;
+      stroke: #818cf8;
+      stroke-width: 4.5;
+      stroke-dasharray: 10 8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      animation: dashFlow 1.2s linear infinite;
+    }
+
+    @keyframes dashFlow {
+      to { stroke-dashoffset: -30; }
+    }
+
+    .uber-route-line.done {
+      stroke: #10b981;
+      filter: drop-shadow(0 0 8px rgba(16, 185, 129, 0.85));
+    }
+
+    .uber-route-line.cancelled {
+      stroke: #f43f5e;
+      stroke-dasharray: 6 6;
+      filter: drop-shadow(0 0 6px rgba(244, 63, 94, 0.75));
+    }
+
+    .radar-ring {
+      fill: rgba(56, 189, 248, 0.18);
+      stroke: #38bdf8;
+      stroke-width: 1.5;
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: radarPulse 1.8s ease-out infinite;
+    }
+
+    @keyframes radarPulse {
+      0% { transform: scale(0.6); opacity: 0.9; }
+      100% { transform: scale(2.4); opacity: 0; }
+    }
+
+    .uber-sheet {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.32);
+    }
+
+    .uber-eta-box {
+      background: linear-gradient(135deg, rgba(99, 102, 241, 0.14) 0%, rgba(18, 20, 29, 0.9) 100%);
+      border: 1px solid rgba(99, 102, 241, 0.3);
+      border-radius: 12px;
+      padding: 13px 15px;
+    }
+
+    .uber-eta-box.ok {
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.15) 0%, rgba(18, 20, 29, 0.9) 100%);
+      border-color: var(--emerald-border);
+    }
+
+    .uber-eta-box.cancelled {
+      background: linear-gradient(135deg, rgba(244, 63, 94, 0.15) 0%, rgba(18, 20, 29, 0.9) 100%);
+      border-color: var(--rose-border);
+    }
+
+    .uber-eta-title {
+      font-size: 1.02rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin-bottom: 3px;
+    }
+
+    .uber-eta-sub {
+      font-size: 0.77rem;
+      color: var(--text-secondary);
+    }
+
+    .driver-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 11px 13px;
+    }
+
+    .driver-left {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+    }
+
+    .driver-avatar {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #38bdf8 0%, #6366f1 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.15rem;
+      flex-shrink: 0;
+    }
+
+    .plate-chip {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.72rem;
+      font-weight: 700;
+      background: #0c0e14;
+      border: 1px solid var(--border-strong);
+      color: #f8fafc;
+      padding: 4px 8px;
+      border-radius: 6px;
+      letter-spacing: 0.06em;
+    }
+
+    .uber-stops {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      background: #0c0e14;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+
+    .uber-stop {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.8rem;
+    }
+
+    .stop-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #38bdf8;
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.75);
+      flex-shrink: 0;
+    }
+
+    .stop-dot.dest {
+      border-radius: 2px;
+      background: #10b981;
+      box-shadow: 0 0 8px rgba(16, 185, 129, 0.75);
+    }
+
+    .map-qr-pill {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: rgba(99, 102, 241, 0.1);
+      border: 1px dashed rgba(129, 140, 248, 0.45);
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 0.76rem;
+    }
+
+    /* ==========================================
+       TABLAS, PERMISOS E INSPECTOR JSON
+       ========================================== */
+    .table-wrap {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow-x: auto;
+    }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    th {
+      background: #0e1017;
+      color: var(--text-secondary);
+      font-size: 0.71rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      padding: 11px 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    td { padding: 11px 16px; border-bottom: 1px solid var(--border); font-size: 0.82rem; vertical-align: middle; }
+    tr:last-child td { border-bottom: none; }
+
+    .perm-grid { display: flex; flex-direction: column; gap: 8px; }
+    .perm-row {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 9px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .perm-info strong { display: block; font-size: 0.82rem; }
+    .perm-info span { font-size: 0.72rem; color: var(--text-secondary); }
+    .perm-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+    .event-list { display: flex; flex-direction: column; gap: 6px; max-height: 490px; overflow-y: auto; }
+    .ev-btn {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 9px 11px;
+      text-align: left;
+      color: var(--text-primary);
+      font-family: inherit;
+      cursor: pointer;
+      transition: all 0.13s;
+    }
+    .ev-btn:hover, .ev-btn.active { border-color: var(--accent); background: var(--accent-glow); }
+
+    .json-pre {
+      background: #0b0d13;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.76rem;
+      line-height: 1.5;
+      color: #e2e8f0;
+      max-height: 490px;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    @media (max-width: 720px) {
+      .navbar { position: static; }
+      .navbar-inner { padding: 8px 14px; }
+      .container { padding: 0 14px 20px; }
+      .brand-tag { display: none; }
+    }
   </style>
 </head>
 <body>
 
-  <div class="header">
-    <div>
-      <h1>
-        🚕 Módulo M6: Persistencia PostgreSQL + API OpenAPI 3.1.0
-        <span class="badge-db">● PostgreSQL :5433 Conectado</span>
-      </h1>
-      <p>Grupo 12 — Desarrollo de Software 2026 | Tablas <code>Trip</code>, <code>TripEventHistory</code> y Eventos Asíncronos (<code>EventEnvelope</code>)</p>
+  <!-- NAVBAR -->
+  <nav class="navbar">
+    <div class="navbar-inner">
+      <div class="brand">
+        <div class="brand-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L2 7l10 5 10-5-10-5z"></path>
+            <path d="M2 17l10 5 10-5"></path>
+            <path d="M2 12l10 5 10-5"></path>
+          </svg>
+        </div>
+        <span class="brand-title">Módulo M6 — Viajes y Ciclo de Vida</span>
+        <span class="brand-tag">UTN FRRe • Grupo 12</span>
+      </div>
+
+      <div class="nav-tabs">
+        <button class="nav-tab active" id="tab-ciclo" onclick="mostrarSeccion('ciclo')">
+          <span class="tab-num">1</span> Ciclo de Vida
+        </button>
+        <button class="nav-tab" id="tab-permisos" onclick="mostrarSeccion('permisos')">
+          <span class="tab-num">2</span> Consulta y Permisos (RF-6.2 / 6.8)
+        </button>
+        <button class="nav-tab" id="tab-historial" onclick="mostrarSeccion('historial')">
+          <span class="tab-num">3</span> Historial (RF-6.8)
+        </button>
+        <button class="nav-tab" id="tab-inspector" onclick="mostrarSeccion('inspector')">
+          <span class="tab-num">4</span> Inspector HTTP / JSON
+          <span class="tab-count" id="httpLogCount">0</span>
+        </button>
+        <button class="nav-tab" id="tab-mapa" onclick="mostrarSeccion('mapa')">
+          <span class="tab-num">5</span> Mapa en Vivo (App)
+        </button>
+      </div>
+
+      <div class="nav-right">
+        <span class="status-pill" id="pillPostgres">
+          <span class="status-dot"></span>
+          <span id="txtPostgres">PostgreSQL...</span>
+        </span>
+        <button type="button" class="help-btn" data-tip-title="Estado de PostgreSQL" data-tip="Consulta real a GET /health/details. Confirma que la base de datos de M6 está viva y muestra el tiempo de respuesta en milisegundos.">?</button>
+        <span class="status-pill" id="pillRabbit">
+          <span class="status-dot"></span>
+          <span id="txtRabbit">RabbitMQ...</span>
+        </span>
+        <button type="button" class="help-btn" data-tip-title="RabbitMQ y Bandeja Outbox" data-tip="Estado del broker de eventos hacia M7/M5. 'Outbox: 0' significa que todos los eventos guardados ya se enviaron sin quedar pendientes.">?</button>
+        <a class="btn-ghost" href="/docs" target="_blank">Swagger ↗</a>
+        <button class="btn-ghost" onclick="refrescarTodo()" title="Recargar viajes y estado">↻</button>
+      </div>
     </div>
-    <div class="actions-bar">
-      <a class="btn-link secondary" href="/docs">📜 Abrir Swagger UI (OpenAPI)</a>
-      <button onclick="seedData()">✨ Cargar 3 Viajes de Prueba (Seed)</button>
-      <button class="success" onclick="createNewTrip()">➕ Nuevo Viaje (M5)</button>
-      <button class="secondary" onclick="testIdempotency()">🔁 Probar Idempotencia (requestId)</button>
-      <button class="secondary" onclick="loadData()">🔄 Actualizar</button>
+  </nav>
+
+  <main class="container">
+
+    <div class="demo-alert" id="demoAlert">
+      <strong>Modo demo desactivado (<code>ENABLE_DEMO_AUTH=false</code>):</strong>
+      iniciá el backend con <code>ENABLE_DEMO_AUTH=true</code> para usar el panel con tokens automáticos, o probá en <a href="/docs" style="color:#fff">Swagger UI (/docs)</a>.
     </div>
+
+    <!-- =================================================================
+         PESTAÑA 1: CICLO DE VIDA (COMPACTA Y CONTEXTUAL — SIN RUIDO)
+         ================================================================= -->
+    <section class="section-view active" id="vista-ciclo">
+      <div class="two-col">
+
+        <!-- IZQUIERDA: CREAR VIAJE + LISTA RECIENTE (1 SOLA TARJETA LIMPIA) -->
+        <div class="panel-card">
+          <div class="panel-header">
+            <span class="panel-title" style="display:flex;align-items:center;gap:6px">
+              RF-6.1 • Nuevo Viaje
+              <button type="button" class="help-btn" data-tip-title="RF-6.1 — Crear Viaje (desde M5)" data-tip="Simula que el Módulo 5 (Despacho) asignó un chofer y le pide a M6 iniciar el seguimiento. Crea el viaje en estado PENDING_ARRIVAL (chofer en camino) y emite trip.created.">?</button>
+            </span>
+            <span class="panel-meta">POST /api/v1/trips</span>
+          </div>
+
+          <div class="seg-group">
+            <button type="button" class="seg-btn active" id="vehAuto" onclick="setVehicleType('AUTO')">🚗 AUTO</button>
+            <button type="button" class="seg-btn" id="vehMoto" onclick="setVehicleType('MOTO')">🏍️ MOTO</button>
+          </div>
+
+          <select class="select" id="routePreset" onchange="syncMapRouteSelector()">
+            <option value="0">UTN FRRe (French 414) → Plaza 25 de Mayo</option>
+            <option value="1">Plaza 25 de Mayo → Campus UNNE (Av. Las Heras)</option>
+            <option value="2">UTN FRRe (French 414) → Shopping Sarmiento</option>
+          </select>
+
+          <button class="btn btn-primary" onclick="crearViajeNuevo()">
+            + Crear Viaje (Rol SYSTEM)
+          </button>
+
+          <div style="display:flex;gap:6px;align-items:center">
+            <button class="btn btn-purple btn-sm" style="flex:1" onclick="escenarioIdempotencia()">
+              ↻ Idempotencia (200)
+            </button>
+            <button type="button" class="help-btn" data-tip-title="Prueba de Idempotencia (200 OK)" data-tip="Reenvía POST /api/v1/trips con el mismo requestId del último viaje. Demuestra que M6 NO duplica viajes ante reintentos de red: devuelve el existente con HTTP 200.">?</button>
+            <button class="btn btn-rose btn-sm" style="flex:1" onclick="escenarioErrorEstado()">
+              ✖ Error 409
+            </button>
+            <button type="button" class="help-btn" data-tip-title="Transición Inválida (409 Conflict)" data-tip="Intenta finalizar el viaje fuera de su estado válido (sin haber iniciado o ya cerrado). Demuestra que la máquina de estados (RF-6.1) bloquea saltos ilegales.">?</button>
+          </div>
+
+          <hr class="divider" />
+
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <span class="panel-title" style="display:flex;align-items:center;gap:6px">
+              Viajes recientes
+              <button type="button" class="help-btn" data-tip-title="Lista de Viajes en PostgreSQL" data-tip="Hacé clic en cualquier viaje para inspeccionar su estado actual, sus acciones disponibles y su historial de transiciones (RF-6.8).">?</button>
+            </span>
+            <span class="chip" id="tripsCountMeta">0</span>
+          </div>
+
+          <div class="trip-picker-list" id="tripPickerList">
+            <p style="font-size:0.78rem;color:var(--text-secondary)">Cargando...</p>
+          </div>
+        </div>
+
+        <!-- DERECHA: VIAJE ACTIVO + SOLO LAS ACCIONES DEL ESTADO ACTUAL -->
+        <div class="panel-card">
+          <div class="panel-header">
+            <span class="panel-title" style="display:flex;align-items:center;gap:6px">
+              Viaje Activo y Transiciones
+              <button type="button" class="help-btn" data-tip-title="Recorrido del Viaje" data-tip="Arriba ves las 4 etapas del ciclo de vida (En camino → En puerta → En curso → Finalizado/Cancelado). Abajo solo aparecen las acciones válidas para la etapa actual.">?</button>
+            </span>
+            <span class="panel-meta" id="activeTripHeaderMeta">Sin viaje seleccionado</span>
+          </div>
+
+          <div class="explain-box" id="explainBox">
+            <h3 id="explainTitle">Creá o seleccioná un viaje a la izquierda</h3>
+            <p id="explainBody">A medida que avances en el ciclo de vida, acá se muestran solo las acciones válidas para el estado actual.</p>
+          </div>
+
+          <div id="activeTripEmpty" style="padding:32px 12px;text-align:center;color:var(--text-secondary);font-size:0.84rem">
+            No hay ningún viaje seleccionado todavía.
+          </div>
+
+          <div id="activeTripPanel" style="display:none;flex-direction:column;gap:12px">
+
+            <!-- PISTA ANIMADA DEL VEHÍCULO (AUTO / MOTO) -->
+            <div class="route-stage" id="routeStage">
+              <div class="route-labels">
+                <span id="routeOriginLabel">📍 Origen</span>
+                <span class="mono" id="routeStatusLabel" style="color:#a5b4fc;font-weight:600;max-width:none">En camino...</span>
+                <span id="routeDestLabel" style="text-align:right">🏁 Destino</span>
+              </div>
+              <div class="route-track">
+                <div class="route-road">
+                  <div class="route-dashes"></div>
+                  <div class="route-progress" id="routeProgress"></div>
+                </div>
+                <div class="route-pin pin-pickup" id="pinPickup" title="Punto de retiro / QR"></div>
+                <div class="route-pin pin-end" id="pinEnd" title="Destino"></div>
+                <div class="vehicle-actor" id="vehicleActor"></div>
+              </div>
+            </div>
+
+            <!-- STEPPER -->
+            <div class="stepper" id="stateStepper"></div>
+
+            <!-- RESUMEN EN UNA FILA -->
+            <div class="summary-bar" id="tripSummaryBar"></div>
+
+            <!-- CONTENEDOR DE ACCIONES (CONTEXTUAL O COMPLETO SEGÚN SWITCH) -->
+            <div id="contextualActions" style="display:flex;flex-direction:column;gap:10px">
+
+              <!-- RF-6.3: ARRIVED -->
+              <div class="action-card" id="cardArrived">
+                <div class="action-head">
+                  <div class="action-title">
+                    <span class="badge b-sky">RF-6.3</span>
+                    Registrar Arribo del Conductor
+                    <button type="button" class="help-btn" data-tip-title="RF-6.3 — Arribo del Conductor" data-tip="Solo el chofer asignado (DRIVER) puede avisar que llegó al punto de retiro. Pasa el viaje de PENDING_ARRIVAL a DRIVER_ARRIVED.">?</button>
+                  </div>
+                  <span class="chip">POST /arrived • DRIVER</span>
+                </div>
+                <div class="action-controls">
+                  <button class="btn btn-sky" onclick="accionArribo()">🚗 Marcar Arribo</button>
+                  <button class="btn btn-ghost btn-sm" onclick="accionArribo(true)">Probar If-Match viejo (412)</button>
+                  <button type="button" class="help-btn" data-tip-title="Control Optimista If-Match (412)" data-tip="Envía un número de versión viejo (ETag '999') para demostrar que M6 rechaza actualizaciones desactualizadas con HTTP 412 Precondition Failed.">?</button>
+                </div>
+              </div>
+
+              <!-- RF-6.4: START -->
+              <div class="action-card" id="cardStart">
+                <div class="action-head">
+                  <div class="action-title">
+                    <span class="badge b-indigo">RF-6.4</span>
+                    Validar QR e Iniciar Viaje
+                    <button type="button" class="help-btn" data-tip-title="RF-6.4 — Inicio Validado por QR (M8)" data-tip="El chofer envía el código QR de un solo uso para validarlo contra el Módulo M8 (Seguridad). Si es válido pasa a IN_PROGRESS; con 'QR inválido' probás el rechazo HTTP 422.">?</button>
+                  </div>
+                  <span class="chip">POST /start • DRIVER</span>
+                </div>
+                <div class="action-controls">
+                  <input class="input mono" id="inputQrToken" placeholder="Código QR de M8 o demo-qr-..." />
+                  <button class="btn btn-sky btn-sm" onclick="pedirQrRealM8()" title="Llama a M8 real en http://localhost:3008/api/v1/viajes/{id}/qr">🎟️ Pedir QR a M8</button>
+                  <button class="btn btn-primary" onclick="accionIniciar()">▶ Iniciar Viaje</button>
+                  <button class="btn btn-rose btn-sm" onclick="accionIniciar('invalid')">✖ QR inválido (422)</button>
+                </div>
+              </div>
+
+              <!-- RF-6.5: COMPLETE -->
+              <div class="action-card" id="cardComplete">
+                <div class="action-head">
+                  <div class="action-title">
+                    <span class="badge b-green">RF-6.5</span>
+                    Finalizar Viaje (emite evento a M7)
+                    <button type="button" class="help-btn" data-tip-title="RF-6.5 — Finalización y Pago (M7)" data-tip="Cierra el viaje en estado COMPLETED, calcula la duración en segundos (y estima km por coordenadas si dejás el campo vacío) y publica trip.completed en RabbitMQ para que M7 (Pagos) calcule la tarifa.">?</button>
+                  </div>
+                  <span class="chip">POST /complete • DRIVER</span>
+                </div>
+                <div class="action-controls">
+                  <input class="input mono" id="inputDistanceKm" type="number" step="0.1" min="0.1" placeholder="distanceKm (vacío = M6 estima automático)" />
+                  <button class="btn btn-ghost btn-sm" onclick="document.getElementById('inputDistanceKm').value='3.4'">3.4 km</button>
+                  <button class="btn btn-emerald" onclick="accionFinalizar()">✔ Finalizar</button>
+                </div>
+              </div>
+
+              <!-- RF-6.6 / 6.7: CANCEL -->
+              <div class="action-card cancel-card" id="cardCancel">
+                <div class="action-head">
+                  <div class="action-title">
+                    <span class="badge b-amber">RF-6.6 / 6.7</span>
+                    Cancelar Viaje
+                    <button type="button" class="help-btn" data-tip-title="RF-6.6 / 6.7 — Reglas de Cancelación" data-tip="Antes de iniciar (PENDING_ARRIVAL o DRIVER_ARRIVED) pueden cancelar CLIENT, DRIVER u OPERATOR. Una vez IN_PROGRESS solo puede OPERATOR. Si cancela el chofer (salvo no-show), requiresRedispatch sale en true para M5.">?</button>
+                  </div>
+                  <span class="chip" id="cancelRoleHint">POST /cancel</span>
+                </div>
+                <div class="seg-group three">
+                  <button type="button" class="seg-btn active" id="cancelRoleCLIENT" onclick="setCancelRole('CLIENT')">👤 CLIENT</button>
+                  <button type="button" class="seg-btn" id="cancelRoleDRIVER" onclick="setCancelRole('DRIVER')">🚕 DRIVER</button>
+                  <button type="button" class="seg-btn" id="cancelRoleOPERATOR" onclick="setCancelRole('OPERATOR')">🛡️ OPERATOR</button>
+                </div>
+                <div class="action-controls">
+                  <select class="select" id="selectCancelReason"></select>
+                  <input class="input" id="inputCancelDetail" placeholder="Detalle opcional" />
+                  <button class="btn btn-rose" onclick="accionCancelar()">✖ Cancelar</button>
+                </div>
+              </div>
+
+              <!-- ESTADO FINAL (COMPLETED / CANCELLED) -->
+              <div class="action-card done-card" id="cardTerminal" style="display:none">
+                <div class="action-head">
+                  <div class="action-title" id="terminalTitle">Viaje finalizado</div>
+                  <span class="chip" id="terminalMeta">Estado terminal</span>
+                </div>
+                <div style="font-size:0.8rem;color:#cbd5e1;line-height:1.45" id="terminalBody"></div>
+                <div class="action-controls">
+                  <button class="btn btn-sky btn-sm" onclick="mostrarSeccion('historial')">Ver historial RF-6.8 →</button>
+                  <button class="btn btn-ghost btn-sm" onclick="mostrarSeccion('permisos')">Probar permisos RF-6.2 →</button>
+                  <button class="btn btn-primary btn-sm" onclick="crearViajeNuevo()">+ Crear otro viaje</button>
+                </div>
+              </div>
+
+            </div>
+
+            <div class="footer-toggle">
+              <label class="toggle-label">
+                <input type="checkbox" id="chkShowAllActions" onchange="syncActiveTripUi()" />
+                <span>Mostrar todas las acciones (para probar errores <code>409</code> / <code>403</code>)</span>
+                <button type="button" class="help-btn" data-tip-title="Modo Pruebas Negativas" data-tip="Activá este tilde si querés que aparezcan todas las tarjetas a la vez para demostrar qué pasa cuando alguien intenta una transición fuera de orden (409) o con un rol sin permiso (403).">?</button>
+              </label>
+              <button class="btn btn-ghost btn-sm" onclick="mostrarSeccion('inspector')">Ver JSON en Inspector →</button>
+            </div>
+
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- =================================================================
+         PESTAÑA 2: CONSULTA, ETAG Y PERMISOS (RF-6.2 & RF-6.8)
+         ================================================================= -->
+    <section class="section-view" id="vista-permisos">
+      <div class="two-col-perm">
+        <div class="panel-card">
+          <div class="panel-header">
+            <span class="panel-title" style="display:flex;align-items:center;gap:6px">
+              Matriz de Permisos por Rol
+              <button type="button" class="help-btn" data-tip-title="RF-6.2 y RF-6.8 — Control de Acceso" data-tip="Probá en 1 clic quién puede ver el viaje y su historial. Titular, chofer asignado y operador reciben 200. SYSTEM recibe 403 en historial. Usuarios ajenos reciben 404 para ocultar que el viaje existe (anti-enumeración).">?</button>
+            </span>
+            <span class="panel-meta" id="permTripBadge">Sin viaje</span>
+          </div>
+
+          <div class="perm-grid">
+            <div class="perm-row">
+              <div class="perm-info">
+                <strong>👤 CLIENT (titular)</strong>
+                <span>Acceso permitido (<code>200 OK</code>)</span>
+              </div>
+              <div class="perm-actions">
+                <button class="btn btn-emerald btn-sm" onclick="probarPermiso('CLIENT_OWNER', 'trip')">GET Viaje</button>
+                <button class="btn btn-sky btn-sm" onclick="probarPermiso('CLIENT_OWNER', 'history')">GET Historial</button>
+              </div>
+            </div>
+
+            <div class="perm-row">
+              <div class="perm-info">
+                <strong>🚕 DRIVER (asignado)</strong>
+                <span>Acceso permitido (<code>200 OK</code>)</span>
+              </div>
+              <div class="perm-actions">
+                <button class="btn btn-emerald btn-sm" onclick="probarPermiso('DRIVER_OWNER', 'trip')">GET Viaje</button>
+                <button class="btn btn-sky btn-sm" onclick="probarPermiso('DRIVER_OWNER', 'history')">GET Historial</button>
+              </div>
+            </div>
+
+            <div class="perm-row">
+              <div class="perm-info">
+                <strong>🛡️ OPERATOR</strong>
+                <span>Acceso global (<code>200 OK</code>)</span>
+              </div>
+              <div class="perm-actions">
+                <button class="btn btn-emerald btn-sm" onclick="probarPermiso('OPERATOR', 'trip')">GET Viaje</button>
+                <button class="btn btn-sky btn-sm" onclick="probarPermiso('OPERATOR', 'history')">GET Historial</button>
+              </div>
+            </div>
+
+            <div class="perm-row">
+              <div class="perm-info">
+                <strong>⚙️ SYSTEM (servicio)</strong>
+                <span>Viaje <code>200</code> • Historial <b><code>403 FORBIDDEN</code></b></span>
+              </div>
+              <div class="perm-actions">
+                <button class="btn btn-emerald btn-sm" onclick="probarPermiso('SYSTEM', 'trip')">GET Viaje</button>
+                <button class="btn btn-amber btn-sm" onclick="probarPermiso('SYSTEM', 'history')">GET Historial</button>
+              </div>
+            </div>
+
+            <div class="perm-row">
+              <div class="perm-info">
+                <strong>🚫 CLIENT / DRIVER ajeno</strong>
+                <span>Anti-enumeración: <b><code>404 NOT_FOUND</code></b></span>
+              </div>
+              <div class="perm-actions">
+                <button class="btn btn-rose btn-sm" onclick="probarPermiso('CLIENT_OTHER', 'trip')">CLIENT 404</button>
+                <button class="btn btn-rose btn-sm" onclick="probarPermiso('DRIVER_OTHER', 'history')">DRIVER Hist 404</button>
+              </div>
+            </div>
+
+            <div class="perm-row">
+              <div class="perm-info">
+                <strong>⚡ Caché <code>ETag</code> / Listado
+                  <button type="button" class="help-btn" data-tip-title="Caché Condicional (304) y Listado" data-tip="ETag → 304 envía If-None-Match con la versión actual: si el viaje no cambió, ahorra ancho de banda respondiendo 304 sin cuerpo (RNF-08). GET /trips devuelve TripSummary sin coordenadas por privacidad (RF-4.7).">?</button>
+                </strong>
+                <span><code>If-None-Match → 304</code> y <code>TripSummary</code></span>
+              </div>
+              <div class="perm-actions">
+                <button class="btn btn-purple btn-sm" onclick="probarEtag304()">ETag → 304</button>
+                <button class="btn btn-ghost btn-sm" onclick="probarListado('OPERATOR')">GET /trips</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <div class="panel-header">
+            <span class="panel-title">Respuesta HTTP Real</span>
+            <span class="panel-meta" id="permResultStatus">Esperando prueba...</span>
+          </div>
+          <div class="explain-box" id="permExplainBox">
+            <h3 id="permExplainTitle">Elegí una prueba de rol a la izquierda</h3>
+            <p id="permExplainBody">Se mostrará el status HTTP, el <code>ETag</code> y el JSON real devuelto por el backend.</p>
+          </div>
+          <pre class="json-pre" id="permJsonOutput">Sin respuesta todavía.</pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================
+         PESTAÑA 3: HISTORIAL INMUTABLE (RF-6.8)
+         ================================================================= -->
+    <section class="section-view" id="vista-historial">
+      <div class="panel-card">
+        <div class="panel-header">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <span class="panel-title" style="display:flex;align-items:center;gap:6px">
+              RF-6.8 • Historial Inmutable (<code>GET /api/v1/trips/{id}/history</code>)
+              <button type="button" class="help-btn" data-tip-title="RF-6.8 — Auditoría Append-Only" data-tip="Muestra en orden correlativo (#1, #2, #3...) cada transición persistida en trip_event_history. En PostgreSQL, los triggers bloquean cualquier UPDATE o DELETE para garantizar inmutabilidad.">?</button>
+            </span>
+            <span class="chip" id="histTripBadge">Sin viaje</span>
+          </div>
+          <button class="btn btn-ghost btn-sm" onclick="cargarHistorialActivo(true)">↻ Consultar /history</button>
+        </div>
+
+        <div class="table-wrap" style="border:none;box-shadow:none">
+          <table>
+            <thead>
+              <tr>
+                <th>Seq</th>
+                <th>Transición</th>
+                <th>Acción</th>
+                <th>Actor</th>
+                <th>Motivo / Detalle</th>
+                <th>Fecha y Hora</th>
+              </tr>
+            </thead>
+            <tbody id="historyTableBody">
+              <tr><td colspan="6" style="color:var(--text-secondary)">Seleccioná un viaje en la Pestaña 1.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================
+         PESTAÑA 4: INSPECTOR HTTP / JSON
+         ================================================================= -->
+    <section class="section-view" id="vista-inspector">
+      <div class="two-col">
+        <div class="panel-card">
+          <div class="panel-header">
+            <span class="panel-title" style="display:flex;align-items:center;gap:6px">
+              Llamadas a /api/v1/*
+              <button type="button" class="help-btn" data-tip-title="Caja Negra de la API Real" data-tip="Cada botón que tocás en la página ejecuta una llamada real a la API y queda registrada acá con su status HTTP, headers (ETag, Location) y JSON exacto (incluidos errores problem+json).">?</button>
+            </span>
+            <button class="btn btn-ghost btn-sm" onclick="limpiarHttpLog()">Limpiar</button>
+          </div>
+          <div class="event-list" id="httpLogList">
+            <p style="color:var(--text-secondary);font-size:0.8rem">Todavía no se registró ninguna petición.</p>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <div class="panel-header">
+            <span class="panel-title">Request + Response JSON</span>
+            <span class="panel-meta" id="inspectorDetailMeta">—</span>
+          </div>
+          <pre class="json-pre" id="httpLogDetail">Seleccioná una petición a la izquierda.</pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================
+         PESTAÑA 5: MAPA REAL DEL CENTRO DE RESISTENCIA (ESTILO UBER)
+         ================================================================= -->
+    <section class="section-view" id="vista-mapa">
+      <div class="uber-layout">
+
+        <!-- MAPA REAL INTERACTIVO (LEAFLET + CARTODB DARK MATTER — RESISTENCIA, CHACO) -->
+        <div class="map-card">
+          <div class="map-topbar">
+            <div class="map-pill">
+              <span class="status-dot" id="mapLiveDot"></span>
+              <span id="mapTopStatus">Centro de Resistencia, Chaco • En vivo</span>
+              <button type="button" class="help-btn" data-tip-title="Mapa Real de Resistencia (Estilo Uber)" data-tip="Mapa real interactivo del centro de Resistencia con 3 recorridos predeterminados calle por calle. Los botones de la derecha llaman a la API real /api/v1/trips y el auto/moto circula por las calles reales según el estado.">?</button>
+            </div>
+            <div class="map-pill mono" id="mapTopBadge">Sin viaje</div>
+          </div>
+
+          <div id="leafletMap"></div>
+        </div>
+
+        <!-- PANEL LATERAL ESTILO APP UBER (3 VIAJES PREDETERMINADOS + CONTROLES REALES) -->
+        <div class="uber-sheet">
+          <div style="display:flex;flex-direction:column;gap:12px">
+
+            <div class="uber-eta-box" id="uberEtaBox">
+              <div class="uber-eta-title" id="uberEtaTitle">Elegí un recorrido en Resistencia</div>
+              <div class="uber-eta-sub" id="uberEtaSub">Seleccioná una de las 3 rutas y pedí un AUTO o MOTO en vivo.</div>
+            </div>
+
+            <!-- 3 Opciones de viaje predeterminado en el centro de Resistencia -->
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <span class="panel-title">3 Rutas Predeterminadas (Centro)</span>
+                <span class="chip">Resistencia</span>
+              </div>
+              <div class="route-pill-grid">
+                <button type="button" class="route-pill-btn active" id="mapRouteBtn0" onclick="elegirRutaMapa(0)">
+                  <span>1. UTN FRRe → Plaza 25 de Mayo</span>
+                  <span class="mono" style="font-size:0.7rem;color:#94a3b8">~1.1 km</span>
+                </button>
+                <button type="button" class="route-pill-btn" id="mapRouteBtn1" onclick="elegirRutaMapa(1)">
+                  <span>2. Plaza 25 de Mayo → Campus UNNE</span>
+                  <span class="mono" style="font-size:0.7rem;color:#94a3b8">~1.0 km</span>
+                </button>
+                <button type="button" class="route-pill-btn" id="mapRouteBtn2" onclick="elegirRutaMapa(2)">
+                  <span>3. UTN FRRe → Shopping Sarmiento</span>
+                  <span class="mono" style="font-size:0.7rem;color:#94a3b8">~2.6 km</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Tarjeta del conductor -->
+            <div class="driver-card">
+              <div class="driver-left">
+                <div class="driver-avatar" id="uberAvatar">🚗</div>
+                <div>
+                  <div style="font-size:0.86rem;font-weight:700">Conductor M6 <span style="color:#fbbf24;font-size:0.76rem">★ 4.9</span></div>
+                  <div style="font-size:0.74rem;color:var(--text-secondary)" id="uberVehicleLabel">AUTO • Toyota Corolla</div>
+                </div>
+              </div>
+              <span class="plate-chip" id="uberPlate">AE 412 M6</span>
+            </div>
+
+            <!-- Origen y Destino -->
+            <div class="uber-stops">
+              <div class="uber-stop">
+                <span class="stop-dot"></span>
+                <div>
+                  <div style="font-size:0.67rem;color:var(--text-muted);text-transform:uppercase;font-weight:600">Punto de retiro</div>
+                  <div id="uberOriginText" style="font-weight:600">UTN FRRe (French 414)</div>
+                </div>
+              </div>
+              <div class="uber-stop">
+                <span class="stop-dot dest"></span>
+                <div>
+                  <div style="font-size:0.67rem;color:var(--text-muted);text-transform:uppercase;font-weight:600">Destino</div>
+                  <div id="uberDestText" style="font-weight:600">Plaza 25 de Mayo</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Código QR (visible en DRIVER_ARRIVED) -->
+            <div class="map-qr-pill" id="uberQrBox" style="display:none">
+              <div>
+                <div style="font-size:0.68rem;color:#a5b4fc;font-weight:700;text-transform:uppercase">Código QR de seguridad (M8)</div>
+                <div class="mono" id="uberQrCodeText" style="font-weight:700;color:#fff">demo-qr-0000</div>
+              </div>
+              <span class="badge b-indigo">RF-6.4</span>
+            </div>
+
+            <!-- Acciones directas estilo app (llaman a /api/v1/*) -->
+            <div id="uberControls" style="display:flex;flex-direction:column;gap:8px"></div>
+
+          </div>
+
+          <div style="display:flex;justify-content:space-between;align-items:center;padding-top:10px;border-top:1px solid var(--border);font-size:0.73rem;color:var(--text-secondary)">
+            <span class="mono" id="uberFooterTrip">Sincronizado con API real</span>
+            <button class="btn btn-ghost btn-sm" onclick="mostrarSeccion('historial')">Ver RF-6.8 →</button>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+  </main>
+
+  <!-- POPOVER FLOTANTE DE AYUDA (?) -->
+  <div class="help-popover" id="helpPopover" role="tooltip">
+    <div class="help-popover-title" id="helpPopoverTitle"></div>
+    <div class="help-popover-body" id="helpPopoverBody"></div>
   </div>
 
-  <div id="toast" class="toast"></div>
-
-  <div class="stats">
-    <div class="stat-card">
-      <div class="label">Total Viajes (Tabla Trip)</div>
-      <div class="val" id="st-total">0</div>
-    </div>
-    <div class="stat-card">
-      <div class="label">Viajes Activos</div>
-      <div class="val" id="st-active" style="color:#60a5fa">0</div>
-    </div>
-    <div class="stat-card">
-      <div class="label">Completados</div>
-      <div class="val" id="st-completed" style="color:#34d399">0</div>
-    </div>
-    <div class="stat-card">
-      <div class="label">Eventos de Auditoría (Append-Only)</div>
-      <div class="val" id="st-events" style="color:#c084fc">0</div>
-    </div>
-  </div>
-
-  <div class="section">
-    <div class="section-header">
-      <h2>📋 Tabla 1: <code>Trip</code> (Cabecera y Estado Vigente)</h2>
-      <span style="color:var(--muted);font-size:0.8rem">PK: <code>id (UUID)</code> | UK: <code>requestId (UUID @unique)</code></span>
-    </div>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>ID Viaje (PK)</th>
-            <th>Request ID (M5 @unique)</th>
-            <th>Estado Actual</th>
-            <th>v</th>
-            <th>Cliente / Conductor / Vehículo</th>
-            <th>Origen &rarr; Destino (Lat, Lng)</th>
-            <th>Métricas</th>
-            <th>Transiciones Válidas (RF-6.1)</th>
-          </tr>
-        </thead>
-        <tbody id="trips-body"></tbody>
-      </table>
-    </div>
-  </div>
-
-  <div class="section">
-    <div class="section-header">
-      <h2>🔒 Tabla 2: <code>TripEventHistory</code> (Historial de Auditoría Inmutable - RF-6.8)</h2>
-      <span style="color:var(--muted);font-size:0.8rem">FK: <code>tripId</code> (ON DELETE RESTRICT) | Índice: <code>(tripId, createdAt)</code></span>
-    </div>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Fecha / Hora (createdAt)</th>
-            <th>ID Evento (PK)</th>
-            <th>Trip ID (FK)</th>
-            <th>Estado Transicionado</th>
-            <th>Rol Actor</th>
-            <th>Actor ID</th>
-            <th>Motivo / Metadata (JSONB)</th>
-          </tr>
-        </thead>
-        <tbody id="events-body"></tbody>
-      </table>
-    </div>
-  </div>
-
-  <div class="section">
-    <div class="section-header">
-      <h2>📡 Catálogo de Eventos Asíncronos Emitidos (<code>EventEnvelope</code> - RNF-03 / RNF-10)</h2>
-      <span style="color:var(--muted);font-size:0.8rem">Esquemas: <code>TripCreatedEvent</code>, <code>DriverArrivedEvent</code>, <code>TripStartedEvent</code>, <code>TripCompletedEvent</code>, <code>TripCancelled*Event</code></span>
-    </div>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Fecha Emisión (occurredAt)</th>
-            <th>eventId (UUID Deduplicación)</th>
-            <th>eventType</th>
-            <th>tripId</th>
-            <th>Payload del Evento</th>
-          </tr>
-        </thead>
-        <tbody id="domain-events-body"></tbody>
-      </table>
-    </div>
-  </div>
-
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
-    let lastTrip = null;
+    const PRESET_ROUTES = [
+      {
+        key: 'utn-plaza',
+        originAddress: 'UTN FRRe (French 414)',
+        destinationAddress: 'Plaza 25 de Mayo',
+        originLatitude: -27.45091,
+        originLongitude: -58.97932,
+        destinationLatitude: -27.45193,
+        destinationLongitude: -58.98741,
+        approach: [
+          [-27.45386,-58.97525],[-27.45351,-58.97487],[-27.4528,-58.97408],[-27.45264,-58.97427],
+          [-27.4534,-58.97512],[-27.45263,-58.97596],[-27.45187,-58.97684],[-27.45111,-58.97769],
+          [-27.45029,-58.97861],[-27.45091,-58.97932]
+        ],
+        path: [
+          [-27.45091,-58.97932],[-27.4512,-58.97965],[-27.45189,-58.98042],[-27.45265,-58.98128],
+          [-27.45342,-58.98212],[-27.45272,-58.98292],[-27.4519,-58.98386],[-27.45114,-58.98474],
+          [-27.45045,-58.98553],[-27.44955,-58.98651],[-27.45036,-58.98744],[-27.45114,-58.9883],
+          [-27.45193,-58.98741]
+        ],
+      },
+      {
+        key: 'plaza-unne',
+        originAddress: 'Plaza 25 de Mayo',
+        destinationAddress: 'Campus UNNE (Av. Las Heras 727)',
+        originLatitude: -27.45193,
+        originLongitude: -58.98741,
+        destinationLatitude: -27.45752,
+        destinationLongitude: -58.98140,
+        approach: [
+          [-27.44851,-58.99049],[-27.44808,-58.99001],[-27.4488,-58.98922],[-27.44961,-58.98832],
+          [-27.45036,-58.98744],[-27.45114,-58.9883],[-27.45193,-58.98741]
+        ],
+        path: [
+          [-27.45193,-58.98741],[-27.45272,-58.98651],[-27.4535,-58.98564],[-27.45426,-58.98478],
+          [-27.45503,-58.98392],[-27.45585,-58.98297],[-27.45662,-58.98213],[-27.45739,-58.98125],
+          [-27.45752,-58.9814]
+        ],
+      },
+      {
+        key: 'utn-shopping',
+        originAddress: 'UTN FRRe (French 414)',
+        destinationAddress: 'Shopping Sarmiento',
+        originLatitude: -27.45091,
+        originLongitude: -58.97932,
+        destinationLatitude: -27.43489,
+        destinationLongitude: -58.96931,
+        approach: [
+          [-27.45388,-58.98264],[-27.4542,-58.98298],[-27.45342,-58.98385],[-27.45267,-58.98298],
+          [-27.45189,-58.98214],[-27.45112,-58.98128],[-27.45036,-58.98042],[-27.44958,-58.97957],
+          [-27.45036,-58.9787],[-27.45091,-58.97932]
+        ],
+        path: [
+          [-27.45091,-58.97932],[-27.45112,-58.97955],[-27.45195,-58.97861],[-27.45111,-58.97769],
+          [-27.45028,-58.97677],[-27.44957,-58.97597],[-27.44881,-58.97514],[-27.44788,-58.97409],
+          [-27.44636,-58.97238],[-27.44481,-58.97067],[-27.44327,-58.96894],[-27.44234,-58.96789],
+          [-27.44216,-58.96771],[-27.44148,-58.96698],[-27.44074,-58.96615],[-27.43999,-58.96529],
+          [-27.43912,-58.96618],[-27.43837,-58.96705],[-27.4376,-58.96792],[-27.43682,-58.96879],
+          [-27.43602,-58.96968],[-27.43562,-58.97015],[-27.43489,-58.96931]
+        ],
+      },
+    ];
 
-    function showToast(msg, isErr = false) {
-      const el = document.getElementById('toast');
-      el.className = 'toast ' + (isErr ? 'err' : 'ok');
-      el.innerText = msg;
-      setTimeout(() => { el.className = 'toast'; }, 6000);
+    const ALLOWED_REASONS = {
+      CLIENT: ['CHANGE_OF_PLANS', 'EXCESSIVE_DELAY', 'DRIVER_NO_SHOW', 'OTHER'],
+      DRIVER: ['CLIENT_NO_SHOW', 'VEHICLE_PROBLEM', 'ORIGIN_UNREACHABLE', 'OTHER'],
+      OPERATOR: ['SECURITY_INCIDENT', 'ADMINISTRATIVE_BLOCK', 'OTHER'],
+    };
+
+    const DEMO_IDS = {
+      CLIENT: 'c1111111-1111-4111-8111-111111111111',
+      DRIVER: 'd1111111-1111-4111-8111-111111111111',
+      VEHICLE: 'a1111111-1111-4111-8111-111111111111',
+      OPERATOR: 'op-00000000-0000-4000-8000-000000000001',
+      CLIENT_OTHER: 'c9999999-9999-4999-8999-999999999999',
+      DRIVER_OTHER: 'd8888888-8888-4888-8888-888888888888',
+    };
+
+    let selectedVehicleType = 'AUTO';
+    let selectedCancelRole = 'CLIENT';
+    let tripsList = [];
+    let activeTrip = null;
+    let activeTripEtag = null;
+    let activeHistory = [];
+    let lastCreatedPayload = null;
+    let httpLogs = [];
+    let selectedLogIdx = 0;
+
+    function escapeHtml(val) {
+      return String(val ?? '').replace(/[&<>"']/g, (ch) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+      }[ch]));
     }
 
-    function shortUuid(u) {
-      if (!u) return '—';
-      return u.slice(0, 8) + '…';
+    function genUuid() {
+      if (window.crypto && typeof window.crypto.randomUUID === 'function') return window.crypto.randomUUID();
+      return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+        const r = Math.random() * 16 | 0;
+        return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+      });
     }
 
-    async function loadData() {
-      const res = await fetch('/api/data');
-      const { trips, events, domainEvents = [] } = await res.json();
-      if (trips.length > 0) lastTrip = trips[0];
+    function shortId(id) {
+      return id && id.length > 13 ? `${id.slice(0, 8)}…${id.slice(-4)}` : (id || '—');
+    }
 
-      document.getElementById('st-total').innerText = trips.length;
-      document.getElementById('st-active').innerText = trips.filter(t => ['PENDING_ARRIVAL','DRIVER_ARRIVED','IN_PROGRESS'].includes(t.state)).length;
-      document.getElementById('st-completed').innerText = trips.filter(t => t.state === 'COMPLETED').length;
-      document.getElementById('st-events').innerText = events.length;
+    function formatTime(iso) {
+      if (!iso) return '—';
+      try { return new Date(iso).toLocaleTimeString('es-AR', { hour12: false }); } catch { return iso; }
+    }
 
-      const tbody = document.getElementById('trips-body');
-      if (trips.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="8" class="empty">No hay viajes en la base de datos. Hacé clic en <b>"✨ Cargar 3 Viajes de Prueba"</b> arriba a la derecha.</td></tr>';
+    function formatDateTime(iso) {
+      if (!iso) return '—';
+      try { return new Date(iso).toLocaleString('es-AR', { hour12: false }); } catch { return iso; }
+    }
+
+    function stateBadgeClass(state) {
+      if (state === 'PENDING_ARRIVAL') return 'b-amber';
+      if (state === 'DRIVER_ARRIVED') return 'b-sky';
+      if (state === 'IN_PROGRESS') return 'b-indigo';
+      if (state === 'COMPLETED') return 'b-green';
+      if (state === 'CANCELLED') return 'b-red';
+      return 'b-muted';
+    }
+
+    function httpStatusBadgeClass(status) {
+      if (status >= 200 && status < 300) return 'b-green';
+      if (status === 304) return 'b-purple';
+      if (status >= 400 && status < 500) return 'b-amber';
+      return 'b-red';
+    }
+
+    function mostrarSeccion(nombre) {
+      ['ciclo', 'permisos', 'historial', 'inspector', 'mapa'].forEach((sec) => {
+        document.getElementById(`vista-${sec}`).classList.toggle('active', sec === nombre);
+        document.getElementById(`tab-${sec}`).classList.toggle('active', sec === nombre);
+      });
+      if (nombre === 'historial' && activeTrip) cargarHistorialActivo(false);
+      if (nombre === 'mapa') syncUberMap();
+    }
+
+    function setExplain(title, body, tone = '') {
+      const box = document.getElementById('explainBox');
+      box.className = 'explain-box' + (tone ? ` ${tone}` : '');
+      document.getElementById('explainTitle').textContent = title;
+      document.getElementById('explainBody').innerHTML = body;
+    }
+
+    function buildAuthToken(actor) {
+      if (actor.role === 'SYSTEM') return `Bearer SYSTEM:${actor.id || 'm5-dispatch-service'}`;
+      return `Bearer ${actor.role}:${actor.id}`;
+    }
+
+    async function callApi({ method, path, actor, body = undefined, extraHeaders = {}, log = true }) {
+      const headers = { ...extraHeaders };
+      if (actor) headers['Authorization'] = buildAuthToken(actor);
+      if (body !== undefined) headers['Content-Type'] = 'application/json';
+
+      const started = performance.now();
+      const res = await fetch(path, {
+        method,
+        headers,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      });
+      const elapsedMs = Math.round(performance.now() - started);
+
+      let parsedBody = null;
+      const text = await res.text();
+      if (text) {
+        try { parsedBody = JSON.parse(text); } catch { parsedBody = text; }
+      }
+
+      const responseHeaders = {};
+      ['etag', 'location', 'x-correlation-id', 'idempotent-replayed', 'content-type'].forEach((h) => {
+        const val = res.headers.get(h);
+        if (val) responseHeaders[h] = val;
+      });
+
+      const entry = {
+        timestamp: new Date().toISOString(),
+        method,
+        path,
+        actor: actor ? `${actor.role} (${shortId(actor.id)})` : 'Público',
+        status: res.status,
+        elapsedMs,
+        requestHeaders: headers,
+        requestBody: body ?? null,
+        responseHeaders,
+        responseBody: parsedBody,
+      };
+
+      if (log) {
+        httpLogs.unshift(entry);
+        if (httpLogs.length > 50) httpLogs.pop();
+        selectedLogIdx = 0;
+        renderHttpLogs();
+      }
+      return entry;
+    }
+
+    async function checkHealth() {
+      try {
+        const res = await fetch('/health/details');
+        const data = await res.json();
+        const pg = data.components?.postgres;
+        const rmq = data.components?.rabbitmq;
+        const outbox = data.outbox;
+
+        const pillPg = document.getElementById('pillPostgres');
+        pillPg.className = pg?.status === 'OK' ? 'status-pill' : 'status-pill offline';
+        document.getElementById('txtPostgres').textContent =
+          pg?.status === 'OK' ? `PostgreSQL (${pg.latencyMs ?? 0}ms)` : 'PostgreSQL ERROR';
+
+        const pillRmq = document.getElementById('pillRabbit');
+        const pending = outbox ? ` • Outbox: ${outbox.pending}` : '';
+        if (rmq?.status === 'OK') {
+          pillRmq.className = outbox && outbox.pending > 0 ? 'status-pill warn' : 'status-pill';
+          document.getElementById('txtRabbit').textContent = `RabbitMQ OK${pending}`;
+        } else if (rmq?.status === 'NOT_CONFIGURED') {
+          pillRmq.className = 'status-pill warn';
+          document.getElementById('txtRabbit').textContent = `RabbitMQ memoria${pending}`;
+        } else {
+          pillRmq.className = 'status-pill offline';
+          document.getElementById('txtRabbit').textContent = `RabbitMQ OFF${pending}`;
+        }
+      } catch {
+        document.getElementById('pillPostgres').className = 'status-pill offline';
+        document.getElementById('txtPostgres').textContent = 'Sin conexión';
+      }
+    }
+
+    async function checkDemoMode() {
+      try {
+        const res = await fetch('/api/demo-tokens');
+        document.getElementById('demoAlert').classList.toggle('show', !res.ok);
+      } catch {
+        document.getElementById('demoAlert').classList.add('show');
+      }
+    }
+
+    async function cargarListaViajes(silent = true) {
+      const res = await callApi({
+        method: 'GET',
+        path: '/api/v1/trips?page=1&pageSize=12',
+        actor: { role: 'OPERATOR', id: DEMO_IDS.OPERATOR },
+        log: !silent,
+      });
+      if (res.status === 200 && res.responseBody?.items) {
+        tripsList = res.responseBody.items;
+        document.getElementById('tripsCountMeta').textContent = String(res.responseBody.total ?? tripsList.length);
+        renderTripPicker();
+        if (!activeTrip && tripsList.length > 0) {
+          await seleccionarViaje(tripsList[0].id, false);
+        }
+      }
+    }
+
+    async function seleccionarViaje(tripId, logCall = false) {
+      const res = await callApi({
+        method: 'GET',
+        path: `/api/v1/trips/${tripId}`,
+        actor: { role: 'OPERATOR', id: DEMO_IDS.OPERATOR },
+        log: logCall,
+      });
+      if (res.status === 200 && res.responseBody) {
+        activeTrip = res.responseBody;
+        activeTripEtag = res.responseHeaders.etag || `"${activeTrip.version}"`;
+        syncActiveTripUi();
+        await cargarHistorialActivo(false);
+      }
+    }
+
+    async function cargarHistorialActivo(logCall = true) {
+      if (!activeTrip) return;
+      const res = await callApi({
+        method: 'GET',
+        path: `/api/v1/trips/${activeTrip.id}/history`,
+        actor: { role: 'OPERATOR', id: DEMO_IDS.OPERATOR },
+        log: logCall,
+      });
+      if (res.status === 200 && res.responseBody?.transitions) {
+        activeHistory = res.responseBody.transitions;
+        renderHistoryTable();
+      }
+    }
+
+    async function refrescarTodo() {
+      await checkHealth();
+      await cargarListaViajes(true);
+      if (activeTrip) await seleccionarViaje(activeTrip.id, false);
+    }
+
+    function setVehicleType(vt) {
+      selectedVehicleType = vt;
+      document.getElementById('vehAuto').classList.toggle('active', vt === 'AUTO');
+      document.getElementById('vehMoto').classList.toggle('active', vt === 'MOTO');
+    }
+
+    function setCancelRole(role) {
+      selectedCancelRole = role;
+      ['CLIENT', 'DRIVER', 'OPERATOR'].forEach((r) => {
+        document.getElementById(`cancelRole${r}`).classList.toggle('active', r === role);
+      });
+      const sel = document.getElementById('selectCancelReason');
+      sel.innerHTML = (ALLOWED_REASONS[role] || ['OTHER'])
+        .map((reason) => `<option value="${reason}">${reason}</option>`)
+        .join('');
+    }
+
+    function buildCreatePayload(requestId) {
+      const route = PRESET_ROUTES[Number(document.getElementById('routePreset').value) || 0] || PRESET_ROUTES[0];
+      return {
+        requestId: requestId || genUuid(),
+        clientId: DEMO_IDS.CLIENT,
+        driverId: DEMO_IDS.DRIVER,
+        vehicleId: DEMO_IDS.VEHICLE,
+        vehicleType: selectedVehicleType,
+        originAddress: route.originAddress,
+        destinationAddress: route.destinationAddress,
+        originLatitude: route.originLatitude,
+        originLongitude: route.originLongitude,
+        destinationLatitude: route.destinationLatitude,
+        destinationLongitude: route.destinationLongitude,
+      };
+    }
+
+    async function ejecutarCreacion(payload) {
+      const res = await callApi({
+        method: 'POST',
+        path: '/api/v1/trips',
+        actor: { role: 'SYSTEM', id: 'm5-dispatch-service' },
+        body: payload,
+      });
+
+      if (res.status === 201 || res.status === 200) {
+        lastCreatedPayload = payload;
+        activeTrip = res.responseBody;
+        activeTripEtag = res.responseHeaders.etag || `"${activeTrip.version}"`;
+
+        if (res.status === 201) {
+          setExplain(
+            `201 Created — Viaje ${activeTrip.vehicleType} creado (${shortId(activeTrip.id)})`,
+            `Estado inicial <code>PENDING_ARRIVAL</code> (ETag <code>${escapeHtml(activeTripEtag)}</code>). Evento <code>trip.created</code> guardado en Outbox.`,
+            'ok'
+          );
+        } else {
+          setExplain(
+            `200 OK — Idempotencia confirmada`,
+            `El <code>requestId</code> ya existía: M6 devolvió el mismo viaje <code>${escapeHtml(shortId(activeTrip.id))}</code> sin duplicar registros ni eventos.`,
+            'warn'
+          );
+        }
+
+        syncActiveTripUi();
+        await cargarListaViajes(true);
+        await cargarHistorialActivo(false);
+        await checkHealth();
       } else {
-        tbody.innerHTML = trips.map(t => {
-          let btns = '';
-          if (t.state === 'PENDING_ARRIVAL') {
-            btns = `
-              <button class="sm" onclick="transition('${t.id}', 'DRIVER_ARRIVED')">📍 Llego </button>
-              <button class="sm danger" onclick="transition('${t.id}', 'CANCELLED', 'Cancelado por el pasajero', 'CLIENT')">✖ Cancelo Cliente</button>
-              <button class="sm warning" onclick="transition('${t.id}', 'CANCELLED', 'Desperfecto mecánico', 'DRIVER')">✖ Cancelo conductor</button>
-            `;
-          } else if (t.state === 'DRIVER_ARRIVED') {
-            btns = `
-              <button class="sm success" onclick="transition('${t.id}', 'IN_PROGRESS')">▶ Validar QR e Iniciar</button>
-              <button class="sm danger" onclick="transition('${t.id}', 'CANCELLED', 'Cancelado por el pasajero', 'CLIENT')">✖ Cancelo Cliente</button>
-              <button class="sm warning" onclick="transition('${t.id}', 'CANCELLED', 'Desperfecto mecánico', 'DRIVER')">✖ Cancelo conductor</button>
-            `;
-          } else if (t.state === 'IN_PROGRESS') {
-            btns = `
-              <button class="sm success" onclick="transition('${t.id}', 'COMPLETED')">🏁 Finalizar Viaje</button>
-              <button class="sm danger" onclick="transition('${t.id}', 'CANCELLED', 'Me bajo acá', 'CLIENT')">✖ Cancelo Cliente</button>
-              <button class="sm warning" onclick="transition('${t.id}', 'CANCELLED', 'Accidente en el camino', 'DRIVER')">✖ Cancelo conductor</button>
-            `;
+        mostrarErrorEnExplain(res);
+      }
+    }
+
+    async function crearViajeNuevo() {
+      await ejecutarCreacion(buildCreatePayload(genUuid()));
+    }
+
+    async function escenarioIdempotencia() {
+      if (!lastCreatedPayload && !activeTrip) {
+        await ejecutarCreacion(buildCreatePayload(genUuid()));
+      }
+      const replay = lastCreatedPayload || buildCreatePayload(activeTrip.requestId);
+      await ejecutarCreacion(replay);
+    }
+
+    async function escenarioErrorEstado() {
+      if (!activeTrip) await crearViajeNuevo();
+      const res = await callApi({
+        method: 'POST',
+        path: `/api/v1/trips/${activeTrip.id}/complete`,
+        actor: { role: 'DRIVER', id: activeTrip.driverId },
+        body: { distanceKm: 3.4 },
+      });
+      mostrarErrorEnExplain(res);
+    }
+
+    function mostrarErrorEnExplain(res) {
+      const p = res.responseBody || {};
+      const code = p.code ? ` (${escapeHtml(p.code)})` : '';
+      const detail = p.detail || p.title || 'Error';
+      setExplain(
+        `HTTP ${res.status}${code} — Rechazado por regla de negocio`,
+        `${escapeHtml(detail)} — Revisá el <code>problem+json</code> en la Pestaña 4.`,
+        'err'
+      );
+      const etaBox = document.getElementById('uberEtaBox');
+      const etaTitle = document.getElementById('uberEtaTitle');
+      const etaSub = document.getElementById('uberEtaSub');
+      if (etaBox && etaTitle && etaSub) {
+        etaBox.className = 'uber-eta-box cancelled';
+        etaTitle.textContent = `✖ HTTP ${res.status}${p.code ? ` (${p.code})` : ''}`;
+        etaSub.textContent = detail;
+      }
+    }
+
+    async function accionArribo(probarIfMatchViejo = false) {
+      if (!activeTrip) return;
+      const res = await callApi({
+        method: 'POST',
+        path: `/api/v1/trips/${activeTrip.id}/arrived`,
+        actor: { role: 'DRIVER', id: activeTrip.driverId },
+        extraHeaders: probarIfMatchViejo ? { 'If-Match': '"999"' } : {},
+      });
+      if (res.status === 200) {
+        activeTrip = res.responseBody;
+        activeTripEtag = res.responseHeaders.etag || `"${activeTrip.version}"`;
+        setExplain(
+          `200 OK — Arribo registrado (RF-6.3) • DRIVER_ARRIVED`,
+          `Siguiente paso: validar el código QR para iniciar el viaje (RF-6.4).`,
+          'ok'
+        );
+        syncActiveTripUi();
+        await cargarListaViajes(true);
+        await cargarHistorialActivo(false);
+        await checkHealth();
+      } else {
+        mostrarErrorEnExplain(res);
+      }
+    }
+
+    async function pedirQrRealM8() {
+      if (!activeTrip) return;
+      const url = `http://localhost:3008/api/v1/viajes/${activeTrip.id}/qr`;
+      const payload = { clienteId: activeTrip.clientId, validezSegundos: 600 };
+      const etaBox = document.getElementById('uberEtaBox');
+      const etaTitle = document.getElementById('uberEtaTitle');
+      const etaSub = document.getElementById('uberEtaSub');
+      if (etaSub) etaSub.textContent = '⏳ Pidiendo código QR real a M8 (:3008)...';
+
+      const started = performance.now();
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const elapsedMs = Math.round(performance.now() - started);
+        const data = await res.json().catch(() => null);
+
+        httpLogs.unshift({
+          timestamp: new Date().toISOString(),
+          method: 'POST',
+          path: url,
+          actor: 'App → M8 (:3008)',
+          status: res.status,
+          elapsedMs,
+          requestHeaders: { 'Content-Type': 'application/json' },
+          requestBody: payload,
+          responseHeaders: {},
+          responseBody: data,
+        });
+        if (httpLogs.length > 50) httpLogs.pop();
+        selectedLogIdx = 0;
+        renderHttpLogs();
+
+        if (res.ok && data?.token) {
+          document.getElementById('inputQrToken').value = data.token;
+          const qrTextEl = document.getElementById('uberQrCodeText');
+          if (qrTextEl) qrTextEl.textContent = data.token;
+          setExplain(
+            `M8 (:3008) emitió un código QR real (${res.status})`,
+            `Token guardado en Redis de M8: <code>${escapeHtml(data.token)}</code>. Ahora tocá <b>Iniciar Viaje</b> para que M6 lo valide y lo queme contra M8.`,
+            'ok'
+          );
+          if (etaBox) etaBox.className = 'uber-eta-box ok';
+          if (etaTitle) etaTitle.textContent = '✅ QR real recibido desde M8 (:3008)';
+          if (etaSub) etaSub.textContent = `Token listo (${data.token.slice(0, 22)}…). Tocá "2. Validar QR en M8 e Iniciar".`;
+        } else {
+          const msg = data?.detail || data?.message || 'No se pudo generar el QR en M8.';
+          setExplain(`M8 (:3008) respondió HTTP ${res.status}`, escapeHtml(msg), 'err');
+          if (etaBox) etaBox.className = 'uber-eta-box cancelled';
+          if (etaTitle) etaTitle.textContent = `✖ M8 respondió HTTP ${res.status}`;
+          if (etaSub) etaSub.textContent = msg;
+        }
+      } catch {
+        setExplain(
+          `No se pudo conectar con M8 en http://localhost:3008`,
+          `El contenedor <code>g10_m8_backend</code> está detenido o todavía arrancando (al iniciarlo tarda ~10–15 segundos en levantar NestJS).`,
+          'err'
+        );
+        if (etaBox) etaBox.className = 'uber-eta-box cancelled';
+        if (etaTitle) etaTitle.textContent = '✖ M8 (:3008) no responde';
+        if (etaSub) etaSub.textContent = 'g10_m8_backend está apagado o todavía iniciando (esperá ~10–15 s después de prenderlo y reintentá).';
+      }
+    }
+
+    async function accionIniciar(overrideToken) {
+      if (!activeTrip) return;
+      const token = overrideToken !== undefined ? overrideToken : document.getElementById('inputQrToken').value.trim();
+      const res = await callApi({
+        method: 'POST',
+        path: `/api/v1/trips/${activeTrip.id}/start`,
+        actor: { role: 'DRIVER', id: activeTrip.driverId },
+        body: { verificationToken: token },
+      });
+      if (res.status === 200) {
+        activeTrip = res.responseBody;
+        activeTripEtag = res.responseHeaders.etag || `"${activeTrip.version}"`;
+        setExplain(
+          `200 OK — Viaje iniciado con QR válido (RF-6.4) • IN_PROGRESS`,
+          `Token <code>${escapeHtml(token)}</code> validado. En curso: solo <code>DRIVER</code> puede finalizar y solo <code>OPERATOR</code> puede cancelar.`,
+          'ok'
+        );
+        syncActiveTripUi();
+        await cargarListaViajes(true);
+        await cargarHistorialActivo(false);
+        await checkHealth();
+      } else {
+        mostrarErrorEnExplain(res);
+      }
+    }
+
+    async function accionFinalizar() {
+      if (!activeTrip) return;
+      const rawDist = document.getElementById('inputDistanceKm').value.trim();
+      const body = rawDist !== '' ? { distanceKm: Number(rawDist) } : {};
+      const res = await callApi({
+        method: 'POST',
+        path: `/api/v1/trips/${activeTrip.id}/complete`,
+        actor: { role: 'DRIVER', id: activeTrip.driverId },
+        body,
+      });
+      if (res.status === 200) {
+        activeTrip = res.responseBody;
+        activeTripEtag = res.responseHeaders.etag || `"${activeTrip.version}"`;
+        const cl = activeTrip.closure;
+        setExplain(
+          `200 OK — Viaje finalizado (RF-6.5) • COMPLETED`,
+          `Distancia <b>${cl ? cl.distanceKm : activeTrip.distanceKm} km</b>, duración <b>${cl ? cl.durationSeconds : 0} s</b>. Evento <code>trip.completed</code> enviado a RabbitMQ (M7).`,
+          'ok'
+        );
+        syncActiveTripUi();
+        await cargarListaViajes(true);
+        await cargarHistorialActivo(false);
+        await checkHealth();
+      } else {
+        mostrarErrorEnExplain(res);
+      }
+    }
+
+    async function accionCancelar() {
+      if (!activeTrip) return;
+      const reason = document.getElementById('selectCancelReason').value;
+      const detail = document.getElementById('inputCancelDetail').value.trim();
+      const actorId = selectedCancelRole === 'CLIENT'
+        ? activeTrip.clientId
+        : selectedCancelRole === 'DRIVER'
+          ? activeTrip.driverId
+          : DEMO_IDS.OPERATOR;
+
+      const res = await callApi({
+        method: 'POST',
+        path: `/api/v1/trips/${activeTrip.id}/cancel`,
+        actor: { role: selectedCancelRole, id: actorId },
+        body: detail ? { reason, detail } : { reason },
+      });
+      if (res.status === 200) {
+        activeTrip = res.responseBody;
+        activeTripEtag = res.responseHeaders.etag || `"${activeTrip.version}"`;
+        const c = activeTrip.cancellation;
+        setExplain(
+          `200 OK — Cancelado por ${escapeHtml(c?.cancelledBy || selectedCancelRole)} (RF-6.6 / 6.7)`,
+          `Motivo <code>${escapeHtml(c?.reason || reason)}</code> desde <code>${escapeHtml(c?.previousState || '—')}</code> • <code>requiresRedispatch: ${String(c?.requiresRedispatch)}</code>.`,
+          'warn'
+        );
+        document.getElementById('inputCancelDetail').value = '';
+        syncActiveTripUi();
+        await cargarListaViajes(true);
+        await cargarHistorialActivo(false);
+        await checkHealth();
+      } else {
+        mostrarErrorEnExplain(res);
+      }
+    }
+
+    function resolveActorPreset(preset) {
+      if (preset === 'CLIENT_OWNER') return { role: 'CLIENT', id: activeTrip.clientId, label: 'CLIENT titular' };
+      if (preset === 'DRIVER_OWNER') return { role: 'DRIVER', id: activeTrip.driverId, label: 'DRIVER asignado' };
+      if (preset === 'SYSTEM') return { role: 'SYSTEM', id: 'm5-dispatch-service', label: 'SYSTEM' };
+      if (preset === 'CLIENT_OTHER') return { role: 'CLIENT', id: DEMO_IDS.CLIENT_OTHER, label: 'CLIENT ajeno' };
+      if (preset === 'DRIVER_OTHER') return { role: 'DRIVER', id: DEMO_IDS.DRIVER_OTHER, label: 'DRIVER ajeno' };
+      return { role: 'OPERATOR', id: DEMO_IDS.OPERATOR, label: 'OPERATOR' };
+    }
+
+    function renderPermResult(res, title, body, tone) {
+      document.getElementById('permResultStatus').textContent = `HTTP ${res.status} • ${res.elapsedMs}ms`;
+      const box = document.getElementById('permExplainBox');
+      box.className = 'explain-box' + (tone ? ` ${tone}` : '');
+      document.getElementById('permExplainTitle').textContent = title;
+      document.getElementById('permExplainBody').innerHTML = body;
+      document.getElementById('permJsonOutput').textContent = JSON.stringify({
+        request: { method: res.method, path: res.path, actor: res.actor },
+        status: res.status,
+        headers: res.responseHeaders,
+        body: res.responseBody,
+      }, null, 2);
+    }
+
+    async function probarPermiso(preset, target) {
+      if (!activeTrip) return alert('Primero creá o seleccioná un viaje en la Pestaña 1.');
+      const actor = resolveActorPreset(preset);
+      const path = target === 'history' ? `/api/v1/trips/${activeTrip.id}/history` : `/api/v1/trips/${activeTrip.id}`;
+      const res = await callApi({ method: 'GET', path, actor });
+      const tone = res.status === 200 ? 'ok' : res.status === 403 ? 'warn' : 'err';
+      let expl = `<code>GET ${escapeHtml(path)}</code> como <b>${escapeHtml(actor.label)}</b>.`;
+      if (res.status === 403) expl += ' RF-6.8: <code>SYSTEM</code> no puede consultar el historial.';
+      if (res.status === 404) expl += ' Anti-enumeración: un usuario ajeno recibe <code>404</code>.';
+      renderPermResult(res, `HTTP ${res.status} — ${actor.label}`, expl, tone);
+    }
+
+    async function probarEtag304() {
+      if (!activeTrip) return alert('Primero creá o seleccioná un viaje en la Pestaña 1.');
+      const etag = activeTripEtag || `"${activeTrip.version}"`;
+      const res = await callApi({
+        method: 'GET',
+        path: `/api/v1/trips/${activeTrip.id}`,
+        actor: { role: 'CLIENT', id: activeTrip.clientId },
+        extraHeaders: { 'If-None-Match': etag },
+      });
+      renderPermResult(
+        res,
+        `HTTP ${res.status} — If-None-Match: ${etag}`,
+        res.status === 304 ? 'Versión sin cambios: respuesta <code>304 Not Modified</code> sin cuerpo.' : 'Versión actualizada.',
+        res.status === 304 ? 'ok' : 'warn'
+      );
+    }
+
+    async function probarListado(preset) {
+      const actor = preset === 'CLIENT_OWNER'
+        ? { role: 'CLIENT', id: activeTrip?.clientId || DEMO_IDS.CLIENT, label: 'CLIENT' }
+        : { role: 'OPERATOR', id: DEMO_IDS.OPERATOR, label: 'OPERATOR' };
+      const res = await callApi({ method: 'GET', path: '/api/v1/trips?page=1&pageSize=10', actor });
+      renderPermResult(
+        res,
+        `HTTP ${res.status} — Listado (${res.responseBody?.items?.length ?? 0} viajes)`,
+        `Schema resumido <code>TripSummary</code> sin coordenadas exactas (RF-4.7).`,
+        res.status === 200 ? 'ok' : 'err'
+      );
+    }
+
+    function renderTripPicker() {
+      const el = document.getElementById('tripPickerList');
+      if (!tripsList.length) {
+        el.innerHTML = `<p style="font-size:0.78rem;color:var(--text-secondary)">Sin viajes todavía.</p>`;
+        return;
+      }
+      el.innerHTML = tripsList.map((t) => `
+        <button class="trip-pick ${activeTrip && activeTrip.id === t.id ? 'active' : ''}" onclick="seleccionarViaje('${escapeHtml(t.id)}', true)">
+          <span class="mono" style="font-size:0.74rem;font-weight:600">${escapeHtml(shortId(t.id))}</span>
+          <span style="display:flex;gap:5px;align-items:center">
+            <span class="badge b-muted">${escapeHtml(t.vehicleType)}</span>
+            <span class="badge ${stateBadgeClass(t.state)}">${escapeHtml(t.state)}</span>
+          </span>
+        </button>
+      `).join('');
+    }
+
+    function syncActiveTripUi() {
+      renderTripPicker();
+      const empty = document.getElementById('activeTripEmpty');
+      const panel = document.getElementById('activeTripPanel');
+      if (!activeTrip) {
+        empty.style.display = 'block';
+        panel.style.display = 'none';
+        return;
+      }
+      empty.style.display = 'none';
+      panel.style.display = 'flex';
+
+      const t = activeTrip;
+      const showAll = document.getElementById('chkShowAllActions').checked;
+      document.getElementById('activeTripHeaderMeta').textContent = `${shortId(t.id)} • ETag "${t.version}"`;
+      document.getElementById('permTripBadge').textContent = `${shortId(t.id)} (${t.state})`;
+      document.getElementById('histTripBadge').textContent = `${shortId(t.id)} (${t.state})`;
+
+      const qrInput = document.getElementById('inputQrToken');
+      if (!qrInput.value || qrInput.value.startsWith('demo-qr-')) {
+        qrInput.value = `demo-qr-${t.id.slice(0, 8)}`;
+      }
+      if (t.state === 'IN_PROGRESS' && selectedCancelRole !== 'OPERATOR') {
+        setCancelRole('OPERATOR');
+      } else if ((t.state === 'PENDING_ARRIVAL' || t.state === 'DRIVER_ARRIVED') && selectedCancelRole === 'OPERATOR') {
+        setCancelRole('CLIENT');
+      }
+
+      // Animación del vehículo (AUTO o MOTO) según el estado del viaje
+      const SVG_CAR = `<svg width="24" height="16" viewBox="0 0 28 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l2.2-5A2 2 0 0 1 7 4.8h9.2a2 2 0 0 1 1.7.9L20.5 9H24a2 2 0 0 1 2 2v2h-2.5"/><path d="M3 11v2h2.5"/><path d="M10.5 13h7"/><circle cx="8" cy="13.5" r="2.2"/><circle cx="20" cy="13.5" r="2.2"/></svg>`;
+      const SVG_MOTO = `<svg width="24" height="16" viewBox="0 0 28 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="13.5" r="2.6"/><circle cx="21.5" cy="13.5" r="2.6"/><path d="M7 13.5L11.5 8h5.5l2.5 5.5"/><path d="M16 5h3.2l2.3 8.5"/><path d="M10 8l-2-2.5"/></svg>`;
+
+      const stage = document.getElementById('routeStage');
+      const progress = document.getElementById('routeProgress');
+      const actor = document.getElementById('vehicleActor');
+      const pinPickup = document.getElementById('pinPickup');
+      const pinEnd = document.getElementById('pinEnd');
+
+      document.getElementById('routeOriginLabel').textContent = `📍 ${t.originAddress || 'Origen'}`;
+      document.getElementById('routeDestLabel').textContent = `🏁 ${t.destinationAddress || 'Destino'}`;
+      actor.innerHTML = t.vehicleType === 'MOTO' ? SVG_MOTO : SVG_CAR;
+
+      let pct = 14;
+      let moving = false;
+      let statusTxt = 'En camino al retiro...';
+
+      if (t.state === 'PENDING_ARRIVAL') {
+        pct = 16;
+        moving = true;
+        statusTxt = `${t.vehicleType === 'MOTO' ? 'Moto' : 'Auto'} en camino al retiro...`;
+      } else if (t.state === 'DRIVER_ARRIVED') {
+        pct = 34;
+        moving = false;
+        statusTxt = 'En puerta • esperando código QR';
+      } else if (t.state === 'IN_PROGRESS') {
+        pct = 68;
+        moving = true;
+        statusTxt = 'Viaje en curso hacia destino...';
+      } else if (t.state === 'COMPLETED') {
+        pct = 100;
+        moving = false;
+        statusTxt = '✔ Llegó a destino';
+      } else if (t.state === 'CANCELLED') {
+        const prev = t.cancellation?.previousState;
+        pct = prev === 'IN_PROGRESS' ? 62 : prev === 'DRIVER_ARRIVED' ? 34 : 18;
+        moving = false;
+        statusTxt = '✖ Viaje cancelado';
+      }
+
+      stage.className = `route-stage state-${t.state}${moving ? ' moving' : ''}`;
+      progress.style.width = `${pct}%`;
+      actor.style.left = `${pct}%`;
+      document.getElementById('routeStatusLabel').textContent = statusTxt;
+      pinPickup.className = 'route-pin pin-pickup' + (t.state === 'DRIVER_ARRIVED' ? ' waiting' : (pct > 34 ? ' reached' : ''));
+      pinEnd.className = 'route-pin pin-end' + (t.state === 'COMPLETED' ? ' reached' : '');
+
+      // Stepper con etiqueta en español + nombre técnico del enum
+      const steps = [
+        { key: 'PENDING_ARRIVAL', human: '1. Chofer en camino', label: 'PENDING_ARRIVAL', time: t.createdAt },
+        { key: 'DRIVER_ARRIVED', human: '2. Chofer en puerta', label: 'DRIVER_ARRIVED', time: t.arrivedAt },
+        { key: 'IN_PROGRESS', human: '3. Viaje en curso', label: 'IN_PROGRESS', time: t.startedAt },
+        t.state === 'CANCELLED'
+          ? { key: 'CANCELLED', human: '✖ Cancelado', label: 'CANCELLED', time: t.cancelledAt }
+          : { key: 'COMPLETED', human: '4. Finalizado', label: 'COMPLETED', time: t.completedAt },
+      ];
+      const order = ['PENDING_ARRIVAL', 'DRIVER_ARRIVED', 'IN_PROGRESS', 'COMPLETED'];
+      const curIdx = order.indexOf(t.state);
+
+      document.getElementById('stateStepper').innerHTML = steps.map((s, idx) => {
+        let cls = '';
+        if (s.key === 'CANCELLED') cls = 'cancelled';
+        else if (t.state === s.key) cls = t.state === 'COMPLETED' ? 'done' : 'current';
+        else if (t.state !== 'CANCELLED' && curIdx > idx) cls = 'done';
+        else if (t.state === 'CANCELLED' && s.time) cls = 'done';
+        return `<div class="step-node ${cls}"><span class="step-human">${s.human}</span><span class="step-label">${s.label}</span><span class="step-time">${s.time ? formatTime(s.time) : 'pendiente'}</span></div>`;
+      }).join('');
+
+      // Summary bar compacta (solo muestra datos que aplican)
+      const parts = [
+        `<span class="sum-item"><span class="sum-k">ID</span><code class="mono" style="font-size:0.74rem">${escapeHtml(shortId(t.id))}</code></span>`,
+        `<span class="sum-item"><span class="badge ${stateBadgeClass(t.state)}">${escapeHtml(t.state)}</span><span class="badge b-muted">${escapeHtml(t.vehicleType)}</span><span class="badge b-indigo">v${t.version}</span></span>`,
+        `<span class="sum-item"><span class="sum-k">Ruta</span><span>${escapeHtml(t.originAddress || 'Origen')} → ${escapeHtml(t.destinationAddress || 'Destino')}</span></span>`,
+      ];
+      if (t.closure) {
+        parts.push(`<span class="sum-item"><span class="sum-k">Cierre</span><b class="mono">${t.closure.distanceKm} km • ${t.closure.durationSeconds}s</b></span>`);
+      }
+      if (t.cancellation) {
+        parts.push(`<span class="sum-item"><span class="sum-k">Cancelación</span><b class="mono">${escapeHtml(t.cancellation.cancelledBy)} • ${escapeHtml(t.cancellation.reason)}</b></span>`);
+      }
+      document.getElementById('tripSummaryBar').innerHTML = parts.join('');
+
+      // Mostrar SOLO las tarjetas relevantes al estado actual (salvo que activen el switch)
+      const isTerminal = t.state === 'COMPLETED' || t.state === 'CANCELLED';
+      document.getElementById('cardArrived').style.display = (showAll || t.state === 'PENDING_ARRIVAL') ? 'flex' : 'none';
+      document.getElementById('cardStart').style.display = (showAll || t.state === 'DRIVER_ARRIVED') ? 'flex' : 'none';
+      document.getElementById('cardComplete').style.display = (showAll || t.state === 'IN_PROGRESS') ? 'flex' : 'none';
+      document.getElementById('cardCancel').style.display = (showAll || !isTerminal) ? 'flex' : 'none';
+
+      document.getElementById('cancelRoleHint').textContent = t.state === 'IN_PROGRESS'
+        ? 'En curso: solo OPERATOR'
+        : 'Antes de iniciar: CLIENT / DRIVER / OPERATOR';
+
+      const termCard = document.getElementById('cardTerminal');
+      if (isTerminal) {
+        termCard.style.display = 'flex';
+        if (t.state === 'COMPLETED') {
+          termCard.className = 'action-card done-card';
+          document.getElementById('terminalTitle').innerHTML = `<span class="badge b-green">COMPLETED</span> Viaje finalizado correctamente`;
+          document.getElementById('terminalMeta').textContent = `ETag "${t.version}"`;
+          document.getElementById('terminalBody').innerHTML = t.closure
+            ? `Cierre persistido: <b>${t.closure.distanceKm} km</b> en <b>${t.closure.durationSeconds} segundos</b>. Se publicó <code>trip.completed</code> en RabbitMQ para M7 (Pagos).`
+            : `Viaje completado.`;
+        } else {
+          termCard.className = 'action-card cancelled-card';
+          document.getElementById('terminalTitle').innerHTML = `<span class="badge b-red">CANCELLED</span> Viaje cancelado`;
+          document.getElementById('terminalMeta').textContent = `requiresRedispatch: ${String(t.cancellation?.requiresRedispatch)}`;
+          document.getElementById('terminalBody').innerHTML = t.cancellation
+            ? `Cancelado por <b>${escapeHtml(t.cancellation.cancelledBy)}</b> desde <code>${escapeHtml(t.cancellation.previousState)}</code> • Motivo: <code>${escapeHtml(t.cancellation.reason)}</code>${t.cancellation.detail ? ` — "${escapeHtml(t.cancellation.detail)}"` : ''}.`
+            : `Viaje cancelado.`;
+        }
+      } else {
+        termCard.style.display = 'none';
+      }
+
+      syncUberMap();
+    }
+
+    // =========================================================================
+    // PESTAÑA 5: MAPA REAL DEL CENTRO DE RESISTENCIA (LEAFLET + CARTODB DARK)
+    // =========================================================================
+    const SVG_TOP_CAR = `<svg width="36" height="22" viewBox="0 0 36 22" fill="none"><rect x="2" y="2" width="32" height="18" rx="7" fill="#f8fafc" stroke="#6366f1" stroke-width="2.2"/><rect x="10" y="5" width="14" height="12" rx="3" fill="#0f172a"/><rect x="24" y="5.5" width="4.5" height="11" rx="1.5" fill="#38bdf8"/><circle cx="32" cy="6" r="1.8" fill="#fef08a"/><circle cx="32" cy="16" r="1.8" fill="#fef08a"/></svg>`;
+    const SVG_TOP_MOTO = `<svg width="34" height="20" viewBox="0 0 34 20" fill="none"><rect x="4" y="6.5" width="26" height="7" rx="3.5" fill="#f8fafc" stroke="#38bdf8" stroke-width="2"/><line x1="22" y1="2" x2="22" y2="18" stroke="#cbd5e1" stroke-width="3" stroke-linecap="round"/><circle cx="15" cy="10" r="4.2" fill="#6366f1"/><circle cx="29" cy="10" r="2.2" fill="#fef08a"/></svg>`;
+
+    let leafletMap = null;
+    let mapLayers = {
+      approachLine: null,
+      tripGlowLine: null,
+      tripLine: null,
+      originMarker: null,
+      destMarker: null,
+      vehicleMarker: null,
+    };
+    let mapAnimFrame = null;
+    let mapAnimStateKey = null;
+    let mapAnimStart = 0;
+    let mapSelectedPresetIdx = 0;
+    let lastFittedKey = null;
+
+    function initLeafletMap() {
+      if (leafletMap || typeof L === 'undefined') return;
+      const el = document.getElementById('leafletMap');
+      if (!el) return;
+      leafletMap = L.map(el, {
+        center: [-27.4514, -58.9834],
+        zoom: 15,
+        zoomControl: false,
+      });
+      L.control.zoom({ position: 'bottomright' }).addTo(leafletMap);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors',
+        maxZoom: 19,
+      }).addTo(leafletMap);
+    }
+
+    function syncMapRouteSelector() {
+      const sel = document.getElementById('routePreset');
+      const idx = Number(sel?.value || 0);
+      mapSelectedPresetIdx = idx;
+      [0, 1, 2].forEach((i) => {
+        const b = document.getElementById(`mapRouteBtn${i}`);
+        if (b) b.classList.toggle('active', i === idx);
+      });
+    }
+
+    function elegirRutaMapa(idx) {
+      mapSelectedPresetIdx = idx;
+      const sel = document.getElementById('routePreset');
+      if (sel) sel.value = String(idx);
+      syncMapRouteSelector();
+      if (!activeTrip || activeTrip.state === 'COMPLETED' || activeTrip.state === 'CANCELLED') {
+        lastFittedKey = null;
+        renderMapPreview(PRESET_ROUTES[idx]);
+      }
+    }
+
+    function getMapRouteForTrip(trip) {
+      if (!trip) return PRESET_ROUTES[mapSelectedPresetIdx] || PRESET_ROUTES[0];
+      const o = String(trip.originAddress || '');
+      const d = String(trip.destinationAddress || '');
+      if (d.includes('Shopping')) return PRESET_ROUTES[2];
+      if (d.includes('UNNE') || o.includes('Plaza')) return PRESET_ROUTES[1];
+      if (o.includes('UTN') || d.includes('Plaza')) return PRESET_ROUTES[0];
+      return PRESET_ROUTES[mapSelectedPresetIdx] || PRESET_ROUTES[0];
+    }
+
+    function clearMapLayers() {
+      if (!leafletMap) return;
+      Object.keys(mapLayers).forEach((k) => {
+        if (mapLayers[k]) {
+          leafletMap.removeLayer(mapLayers[k]);
+          mapLayers[k] = null;
+        }
+      });
+    }
+
+    function interpolatePolyline(points, ratio) {
+      if (!points || points.length === 0) return { lat: -27.4514, lng: -58.9834, angle: 0 };
+      if (points.length === 1) return { lat: points[0][0], lng: points[0][1], angle: 0 };
+
+      const segLens = [];
+      let total = 0;
+      for (let i = 0; i < points.length - 1; i++) {
+        const [lat1, lng1] = points[i];
+        const [lat2, lng2] = points[i + 1];
+        const cosLat = Math.cos(((lat1 + lat2) / 2) * Math.PI / 180);
+        const dx = (lng2 - lng1) * cosLat;
+        const dy = lat2 - lat1;
+        const len = Math.hypot(dx, dy);
+        segLens.push(len);
+        total += len;
+      }
+
+      if (total === 0) return { lat: points[0][0], lng: points[0][1], angle: 0 };
+      const target = Math.max(0, Math.min(1, ratio)) * total;
+      let acc = 0;
+
+      for (let i = 0; i < segLens.length; i++) {
+        const seg = segLens[i];
+        if (acc + seg >= target || i === segLens.length - 1) {
+          const localT = seg > 0 ? Math.max(0, Math.min(1, (target - acc) / seg)) : 0;
+          const [lat1, lng1] = points[i];
+          const [lat2, lng2] = points[i + 1];
+          const lat = lat1 + (lat2 - lat1) * localT;
+          const lng = lng1 + (lng2 - lng1) * localT;
+          const cosLat = Math.cos(lat * Math.PI / 180);
+          const dx = (lng2 - lng1) * cosLat;
+          const dy = -(lat2 - lat1);
+          const angle = Math.atan2(dy, dx) * (180 / Math.PI);
+          return { lat, lng, angle };
+        }
+        acc += seg;
+      }
+      const last = points[points.length - 1];
+      return { lat: last[0], lng: last[1], angle: 0 };
+    }
+
+    function ensureVehicleMarker(lat, lng, isMoto) {
+      const svg = isMoto ? SVG_TOP_MOTO : SVG_TOP_CAR;
+      if (!mapLayers.vehicleMarker) {
+        const icon = L.divIcon({
+          className: '',
+          html: `<div class="uber-vehicle-wrap"><div class="uber-vehicle-rot" id="leafletVehicleRot">${svg}</div></div>`,
+          iconSize: [48, 48],
+          iconAnchor: [24, 24],
+        });
+        mapLayers.vehicleMarker = L.marker([lat, lng], { icon, zIndexOffset: 1000 }).addTo(leafletMap);
+      } else {
+        const rotEl = document.getElementById('leafletVehicleRot');
+        if (rotEl) rotEl.innerHTML = svg;
+      }
+    }
+
+    function updateVehiclePos(lat, lng, angle) {
+      if (mapLayers.vehicleMarker) {
+        mapLayers.vehicleMarker.setLatLng([lat, lng]);
+        const rotEl = document.getElementById('leafletVehicleRot');
+        if (rotEl) rotEl.style.transform = `rotate(${angle.toFixed(1)}deg)`;
+      }
+    }
+
+    function stopMapAnimation() {
+      if (mapAnimFrame) {
+        cancelAnimationFrame(mapAnimFrame);
+        mapAnimFrame = null;
+      }
+    }
+
+    function drawRouteOnLeaflet(route, state, isMoto, fitKey) {
+      initLeafletMap();
+      if (!leafletMap) return;
+      clearMapLayers();
+
+      const lineColor = state === 'COMPLETED' ? '#10b981' : state === 'CANCELLED' ? '#f43f5e' : '#38bdf8';
+      const glowColor = state === 'COMPLETED' ? 'rgba(16,185,129,0.32)' : state === 'CANCELLED' ? 'rgba(244,63,94,0.28)' : 'rgba(56,189,248,0.28)';
+
+      if (route.approach && route.approach.length > 1) {
+        mapLayers.approachLine = L.polyline(route.approach, {
+          color: '#818cf8',
+          weight: 4,
+          opacity: state === 'PENDING_ARRIVAL' ? 0.9 : 0.28,
+          dashArray: '8 8',
+        }).addTo(leafletMap);
+      }
+
+      mapLayers.tripGlowLine = L.polyline(route.path, {
+        color: glowColor,
+        weight: 12,
+        opacity: 1,
+        lineCap: 'round',
+        lineJoin: 'round',
+      }).addTo(leafletMap);
+
+      mapLayers.tripLine = L.polyline(route.path, {
+        color: lineColor,
+        weight: 5,
+        opacity: 0.95,
+        dashArray: state === 'CANCELLED' ? '7 7' : undefined,
+        lineCap: 'round',
+        lineJoin: 'round',
+      }).addTo(leafletMap);
+
+      const pulsing = state === 'PENDING_ARRIVAL' || state === 'DRIVER_ARRIVED';
+      const originPt = route.path[0];
+      const destPt = route.path[route.path.length - 1];
+
+      mapLayers.originMarker = L.marker(originPt, {
+        icon: L.divIcon({
+          className: '',
+          html: `<div class="uber-pin-origin ${pulsing ? 'pulsing' : ''}"></div>`,
+          iconSize: [18, 18],
+          iconAnchor: [9, 9],
+        }),
+      }).addTo(leafletMap).bindTooltip(route.originAddress, { permanent: true, direction: 'top', offset: [0, -10], className: 'uber-pin-label' });
+
+      mapLayers.destMarker = L.marker(destPt, {
+        icon: L.divIcon({
+          className: '',
+          html: `<div class="uber-pin-dest"></div>`,
+          iconSize: [18, 18],
+          iconAnchor: [9, 9],
+        }),
+      }).addTo(leafletMap).bindTooltip(route.destinationAddress, { permanent: true, direction: 'top', offset: [0, -10], className: 'uber-pin-label' });
+
+      if (fitKey !== lastFittedKey) {
+        lastFittedKey = fitKey;
+        const allPts = [...(route.approach || []), ...route.path];
+        const bounds = L.latLngBounds(allPts);
+        setTimeout(() => {
+          if (!leafletMap) return;
+          leafletMap.invalidateSize();
+          leafletMap.fitBounds(bounds, { paddingTopLeft: [70, 75], paddingBottomRight: [70, 65], maxZoom: 16 });
+        }, 80);
+      }
+    }
+
+    function renderMapPreview(route) {
+      stopMapAnimation();
+      document.getElementById('uberOriginText').textContent = route.originAddress;
+      document.getElementById('uberDestText').textContent = route.destinationAddress;
+      drawRouteOnLeaflet(route, 'PREVIEW', selectedVehicleType === 'MOTO', `preview:${route.key}`);
+      const start = interpolatePolyline(route.path, 0);
+      ensureVehicleMarker(start.lat, start.lng, selectedVehicleType === 'MOTO');
+      updateVehiclePos(start.lat, start.lng, start.angle);
+    }
+
+    async function cancelarRapidoMapa(role, reason) {
+      setCancelRole(role);
+      const sel = document.getElementById('selectCancelReason');
+      if (sel) sel.value = reason;
+      await accionCancelar();
+    }
+
+    function syncUberMap() {
+      const mapView = document.getElementById('vista-mapa');
+      const isVisible = mapView && mapView.classList.contains('active');
+      if (isVisible) {
+        initLeafletMap();
+        if (leafletMap) setTimeout(() => leafletMap.invalidateSize(), 60);
+      }
+
+      const controlsEl = document.getElementById('uberControls');
+      if (!controlsEl) return;
+
+      if (!activeTrip) {
+        stopMapAnimation();
+        const previewRoute = PRESET_ROUTES[mapSelectedPresetIdx] || PRESET_ROUTES[0];
+        document.getElementById('mapTopBadge').textContent = 'Sin viaje';
+        document.getElementById('uberEtaTitle').textContent = 'Elegí un recorrido en Resistencia';
+        document.getElementById('uberEtaSub').textContent = 'Seleccioná una de las 3 rutas y pedí AUTO o MOTO.';
+        controlsEl.innerHTML = `
+          <div class="seg-group">
+            <button type="button" class="btn btn-primary" onclick="setVehicleType('AUTO'); crearViajeNuevo()">🚗 Pedir AUTO</button>
+            <button type="button" class="btn btn-sky" onclick="setVehicleType('MOTO'); crearViajeNuevo()">🏍️ Pedir MOTO</button>
+          </div>
+        `;
+        if (isVisible) renderMapPreview(previewRoute);
+        return;
+      }
+
+      const t = activeTrip;
+      const route = getMapRouteForTrip(t);
+      const isMoto = t.vehicleType === 'MOTO';
+
+      const matchedIdx = PRESET_ROUTES.findIndex((r) => r.key === route.key);
+      if (matchedIdx >= 0 && t.state !== 'COMPLETED' && t.state !== 'CANCELLED') {
+        mapSelectedPresetIdx = matchedIdx;
+        [0, 1, 2].forEach((i) => {
+          const b = document.getElementById(`mapRouteBtn${i}`);
+          if (b) b.classList.toggle('active', i === matchedIdx);
+        });
+      }
+
+      document.getElementById('uberAvatar').textContent = isMoto ? '🏍️' : '🚗';
+      document.getElementById('uberVehicleLabel').textContent = isMoto ? 'MOTO • Honda Wave 110' : 'AUTO • Toyota Corolla';
+      document.getElementById('uberPlate').textContent = isMoto ? 'A12 8M6' : 'AE 412 M6';
+      document.getElementById('uberOriginText').textContent = t.originAddress || route.originAddress;
+      document.getElementById('uberDestText').textContent = t.destinationAddress || route.destinationAddress;
+      document.getElementById('mapTopBadge').textContent = `${t.vehicleType} • ${t.state}`;
+      document.getElementById('uberFooterTrip').textContent = `Trip ${shortId(t.id)} • v${t.version}`;
+
+      const etaBox = document.getElementById('uberEtaBox');
+      const qrBox = document.getElementById('uberQrBox');
+      etaBox.className = 'uber-eta-box';
+      qrBox.style.display = 'none';
+
+      if (t.state === 'PENDING_ARRIVAL') {
+        document.getElementById('mapTopStatus').textContent = 'Chofer en camino por el centro de Resistencia';
+        document.getElementById('uberEtaTitle').textContent = 'Tu conductor está en camino • 3 min';
+        document.getElementById('uberEtaSub').textContent = 'RF-6.1 creado. Esperando arribo del chofer (RF-6.3).';
+        controlsEl.innerHTML = `
+          <button class="btn btn-sky" onclick="accionArribo()">🚗 Simular Arribo del Conductor (RF-6.3)</button>
+          <button class="btn btn-rose btn-sm" onclick="cancelarRapidoMapa('CLIENT', 'CHANGE_OF_PLANS')">✖ Cancelar como Cliente (RF-6.6)</button>
+        `;
+      } else if (t.state === 'DRIVER_ARRIVED') {
+        document.getElementById('mapTopStatus').textContent = 'Conductor en puerta • Esperando QR';
+        document.getElementById('uberEtaTitle').textContent = '¡Tu conductor llegó a la puerta!';
+        document.getElementById('uberEtaSub').textContent = 'Pedí el QR real a M8 (:3008) y validalo para iniciar el viaje (RF-6.4).';
+        qrBox.style.display = 'flex';
+        document.getElementById('uberQrCodeText').textContent = document.getElementById('inputQrToken').value || `demo-qr-${t.id.slice(0, 8)}`;
+        controlsEl.innerHTML = `
+          <button class="btn btn-sky" onclick="pedirQrRealM8()">🎟️ 1. Pedir QR real a M8 (:3008)</button>
+          <button class="btn btn-primary" onclick="accionIniciar()">▶ 2. Validar QR en M8 e Iniciar (RF-6.4)</button>
+          <div style="display:flex;gap:6px">
+            <button class="btn btn-rose btn-sm" style="flex:1" onclick="accionIniciar('invalid')">QR inválido (422)</button>
+            <button class="btn btn-amber btn-sm" style="flex:1" onclick="cancelarRapidoMapa('CLIENT', 'EXCESSIVE_DELAY')">Cancelar (cargo M7)</button>
+          </div>
+        `;
+      } else if (t.state === 'IN_PROGRESS') {
+        document.getElementById('mapTopStatus').textContent = 'Viaje en curso hacia destino';
+        document.getElementById('uberEtaTitle').textContent = 'En viaje hacia tu destino • 5 min';
+        document.getElementById('uberEtaSub').textContent = 'RF-6.4 activo. Al llegar, el chofer finaliza y M7 liquida el pago.';
+        controlsEl.innerHTML = `
+          <button class="btn btn-emerald" onclick="accionFinalizar()">🏁 Llegar y Finalizar Viaje (RF-6.5)</button>
+          <button class="btn btn-rose btn-sm" onclick="cancelarRapidoMapa('OPERATOR', 'SECURITY_INCIDENT')">🛡️ Cancelación emergencia OPERATOR (RF-6.6)</button>
+        `;
+      } else if (t.state === 'COMPLETED') {
+        etaBox.className = 'uber-eta-box ok';
+        document.getElementById('mapTopStatus').textContent = 'Viaje completado con éxito';
+        document.getElementById('uberEtaTitle').textContent = '¡Llegaste a tu destino! ✔';
+        const cl = t.closure;
+        document.getElementById('uberEtaSub').textContent = cl
+          ? `Recorrido: ${cl.distanceKm} km • Duración: ${cl.durationSeconds} s • Evento trip.completed enviado a M7.`
+          : 'Viaje finalizado correctamente.';
+        controlsEl.innerHTML = `
+          <div class="seg-group">
+            <button class="btn btn-primary" onclick="setVehicleType('AUTO'); crearViajeNuevo()">+ Pedir AUTO</button>
+            <button class="btn btn-sky" onclick="setVehicleType('MOTO'); crearViajeNuevo()">+ Pedir MOTO</button>
+          </div>
+        `;
+      } else if (t.state === 'CANCELLED') {
+        etaBox.className = 'uber-eta-box cancelled';
+        document.getElementById('mapTopStatus').textContent = 'Viaje cancelado';
+        document.getElementById('uberEtaTitle').textContent = `Cancelado por ${t.cancellation?.cancelledBy || 'usuario'}`;
+        document.getElementById('uberEtaSub').textContent =
+          `Motivo: ${t.cancellation?.reason || 'OTHER'} • Re-despacho M5: ${t.cancellation?.requiresRedispatch ? 'SÍ' : 'NO'}.`;
+        controlsEl.innerHTML = `
+          <div class="seg-group">
+            <button class="btn btn-primary" onclick="setVehicleType('AUTO'); crearViajeNuevo()">+ Pedir AUTO</button>
+            <button class="btn btn-sky" onclick="setVehicleType('MOTO'); crearViajeNuevo()">+ Pedir MOTO</button>
+          </div>
+        `;
+      }
+
+      if (!isVisible) return;
+
+      drawRouteOnLeaflet(route, t.state, isMoto, `trip:${t.id}:${route.key}`);
+
+      const stateKey = `${t.id}:${t.state}`;
+      if (stateKey !== mapAnimStateKey) {
+        mapAnimStateKey = stateKey;
+        mapAnimStart = performance.now();
+      }
+      stopMapAnimation();
+
+      if (t.state === 'PENDING_ARRIVAL') {
+        const initPos = interpolatePolyline(route.approach, 0.05);
+        ensureVehicleMarker(initPos.lat, initPos.lng, isMoto);
+        const tick = (now) => {
+          const raw = Math.min(1, (now - mapAnimStart) / 5500);
+          const eased = 1 - Math.pow(1 - raw, 2.5);
+          const pos = interpolatePolyline(route.approach, 0.05 + eased * 0.88);
+          updateVehiclePos(pos.lat, pos.lng, pos.angle);
+          if (raw < 1) mapAnimFrame = requestAnimationFrame(tick);
+        };
+        mapAnimFrame = requestAnimationFrame(tick);
+      } else if (t.state === 'DRIVER_ARRIVED') {
+        const pos = interpolatePolyline(route.approach, 1);
+        ensureVehicleMarker(pos.lat, pos.lng, isMoto);
+        updateVehiclePos(pos.lat, pos.lng, pos.angle);
+      } else if (t.state === 'IN_PROGRESS') {
+        const initPos = interpolatePolyline(route.path, 0.02);
+        ensureVehicleMarker(initPos.lat, initPos.lng, isMoto);
+        const tick = (now) => {
+          const raw = Math.min(1, (now - mapAnimStart) / 8500);
+          const eased = 1 - Math.pow(1 - raw, 2.0);
+          const pos = interpolatePolyline(route.path, 0.02 + eased * 0.90);
+          updateVehiclePos(pos.lat, pos.lng, pos.angle);
+          if (raw < 1) mapAnimFrame = requestAnimationFrame(tick);
+        };
+        mapAnimFrame = requestAnimationFrame(tick);
+      } else if (t.state === 'COMPLETED') {
+        const pos = interpolatePolyline(route.path, 1);
+        ensureVehicleMarker(pos.lat, pos.lng, isMoto);
+        updateVehiclePos(pos.lat, pos.lng, pos.angle);
+      } else if (t.state === 'CANCELLED') {
+        const prev = t.cancellation?.previousState;
+        const pos = prev === 'IN_PROGRESS'
+          ? interpolatePolyline(route.path, 0.45)
+          : prev === 'DRIVER_ARRIVED'
+            ? interpolatePolyline(route.approach, 1)
+            : interpolatePolyline(route.approach, 0.45);
+        ensureVehicleMarker(pos.lat, pos.lng, isMoto);
+        updateVehiclePos(pos.lat, pos.lng, pos.angle);
+      }
+    }
+
+    function renderHistoryTable() {
+      const tbody = document.getElementById('historyTableBody');
+      if (!activeHistory.length) {
+        tbody.innerHTML = `<tr><td colspan="6" style="color:var(--text-secondary)">Sin transiciones registradas.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = activeHistory.map((tr) => {
+        const fromBadge = tr.from ? `<span class="badge ${stateBadgeClass(tr.from)}">${escapeHtml(tr.from)}</span>` : `<span class="badge b-muted">NULL</span>`;
+        const toBadge = `<span class="badge ${stateBadgeClass(tr.to)}">${escapeHtml(tr.to)}</span>`;
+        const motivo = [
+          tr.reason ? `<span class="badge b-amber">${escapeHtml(tr.reason)}</span>` : '',
+          tr.detail ? `<span style="color:var(--text-secondary)">${escapeHtml(tr.detail)}</span>` : '',
+        ].filter(Boolean).join(' ') || '<span style="color:var(--text-muted)">—</span>';
+
+        return `
+          <tr>
+            <td class="mono" style="font-weight:700;color:#a5b4fc">#${escapeHtml(tr.sequence)}</td>
+            <td>${fromBadge} <span style="color:var(--text-muted);margin:0 4px">→</span> ${toBadge}</td>
+            <td><span class="chip">${escapeHtml(tr.action)}</span></td>
+            <td><span class="badge b-indigo">${escapeHtml(tr.actor?.role)}</span> <span class="mono" style="font-size:0.72rem;color:var(--text-secondary)">${escapeHtml(shortId(tr.actor?.id))}</span></td>
+            <td>${motivo}</td>
+            <td class="mono" style="font-size:0.75rem;color:var(--text-secondary)">${escapeHtml(formatDateTime(tr.occurredAt))}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderHttpLogs() {
+      document.getElementById('httpLogCount').textContent = String(httpLogs.length);
+      const list = document.getElementById('httpLogList');
+      const detail = document.getElementById('httpLogDetail');
+      const detailMeta = document.getElementById('inspectorDetailMeta');
+
+      if (!httpLogs.length) {
+        list.innerHTML = `<p style="color:var(--text-secondary);font-size:0.8rem">Todavía no se registró ninguna petición.</p>`;
+        detail.textContent = 'Seleccioná una petición a la izquierda.';
+        detailMeta.textContent = '—';
+        return;
+      }
+      if (selectedLogIdx >= httpLogs.length) selectedLogIdx = 0;
+
+      list.innerHTML = httpLogs.map((item, idx) => `
+        <button class="ev-btn ${idx === selectedLogIdx ? 'active' : ''}" onclick="seleccionarHttpLog(${idx})">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:3px">
+            <strong class="mono" style="font-size:0.74rem">${escapeHtml(item.method)} ${escapeHtml(item.path)}</strong>
+            <span class="badge ${httpStatusBadgeClass(item.status)}">${escapeHtml(item.status)}</span>
+          </div>
+          <div class="mono" style="font-size:0.69rem;color:var(--text-secondary);display:flex;justify-content:space-between">
+            <span>${escapeHtml(item.actor)}</span>
+            <span>${escapeHtml(formatTime(item.timestamp))} • ${item.elapsedMs}ms</span>
+          </div>
+        </button>
+      `).join('');
+
+      const cur = httpLogs[selectedLogIdx];
+      detailMeta.textContent = `${cur.method} ${cur.path} → ${cur.status}`;
+      detail.textContent = JSON.stringify({
+        actor: cur.actor,
+        elapsedMs: cur.elapsedMs,
+        request: { method: cur.method, path: cur.path, headers: cur.requestHeaders, body: cur.requestBody },
+        response: { status: cur.status, headers: cur.responseHeaders, body: cur.responseBody },
+      }, null, 2);
+    }
+
+    function seleccionarHttpLog(idx) { selectedLogIdx = idx; renderHttpLogs(); }
+    function limpiarHttpLog() { httpLogs = []; selectedLogIdx = 0; renderHttpLogs(); }
+
+    // =========================================================================
+    // TOOLTIPS FLOTANTES DE AYUDA (?) — HOVER Y CLIC SIN CORTARSE EN BORDES
+    // =========================================================================
+    (function setupHelpPopovers() {
+      const pop = document.getElementById('helpPopover');
+      const popTitle = document.getElementById('helpPopoverTitle');
+      const popBody = document.getElementById('helpPopoverBody');
+      let pinnedBtn = null;
+
+      function positionPopover(btn) {
+        const rect = btn.getBoundingClientRect();
+        popTitle.textContent = btn.getAttribute('data-tip-title') || 'Ayuda';
+        popBody.textContent = btn.getAttribute('data-tip') || '';
+        pop.classList.add('visible');
+
+        const pw = pop.offsetWidth || 280;
+        const ph = pop.offsetHeight || 80;
+        let left = rect.left + rect.width / 2 - pw / 2;
+        left = Math.max(12, Math.min(left, window.innerWidth - pw - 12));
+
+        let top = rect.bottom + 8;
+        if (top + ph > window.innerHeight - 12) {
+          top = Math.max(12, rect.top - ph - 8);
+        }
+
+        pop.style.left = `${left}px`;
+        pop.style.top = `${top}px`;
+      }
+
+      function hidePopover() {
+        pop.classList.remove('visible');
+      }
+
+      document.addEventListener('mouseover', (e) => {
+        const btn = e.target.closest('.help-btn');
+        if (btn && !pinnedBtn) positionPopover(btn);
+      });
+
+      document.addEventListener('mouseout', (e) => {
+        const btn = e.target.closest('.help-btn');
+        if (btn && !pinnedBtn) hidePopover();
+      });
+
+      document.addEventListener('focusin', (e) => {
+        const btn = e.target.closest('.help-btn');
+        if (btn) positionPopover(btn);
+      });
+
+      document.addEventListener('focusout', (e) => {
+        const btn = e.target.closest('.help-btn');
+        if (btn && !pinnedBtn) hidePopover();
+      });
+
+      document.addEventListener('click', (e) => {
+        const btn = e.target.closest('.help-btn');
+        if (btn) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (pinnedBtn === btn) {
+            pinnedBtn = null;
+            hidePopover();
           } else {
-            btns = '<span style="color:var(--muted);font-size:0.78rem">🔒 Estado Terminal</span>';
+            pinnedBtn = btn;
+            positionPopover(btn);
           }
-
-          return `<tr>
-            <td><span class="mono" title="${t.id}">${shortUuid(t.id)}</span></td>
-            <td><span class="mono" title="${t.requestId}">${shortUuid(t.requestId)}</span></td>
-            <td><span class="state-badge st-${t.state}">${t.state}</span></td>
-            <td><span class="mono" title="Sube 1 en cada transición (RNF-08)">${t.version}</span></td>
-            <td style="font-size:0.78rem;color:var(--muted)">
-              👤 C: <span class="mono" title="${t.clientId}">${shortUuid(t.clientId)}</span><br/>
-              🛞 D: <span class="mono" title="${t.driverId}">${shortUuid(t.driverId)}</span>
-            </td>
-            <td style="font-size:0.8rem">
-              🟢 (${t.originLatitude}, ${t.originLongitude})<br/>
-              🔴 (${t.destinationLatitude}, ${t.destinationLongitude})
-            </td>
-            <td>${t.distanceKm != null ? `<b>${t.distanceKm} km</b> / ${t.durationMinutes} min` : '<span style="color:var(--muted)">—</span>'}</td>
-            <td><div class="transition-btns">${btns}</div></td>
-          </tr>`;
-        }).join('');
-      }
-
-      const ebody = document.getElementById('events-body');
-      if (events.length === 0) {
-        ebody.innerHTML = '<tr><td colspan="7" class="empty">Sin eventos registrados.</td></tr>';
-      } else {
-        ebody.innerHTML = events.map(e => `<tr>
-          <td style="color:var(--muted);white-space:nowrap">${new Date(e.createdAt).toLocaleString('es-AR')}</td>
-          <td><span class="mono" title="${e.id}">${shortUuid(e.id)}</span></td>
-          <td><span class="mono" title="${e.tripId}">${shortUuid(e.tripId)}</span></td>
-          <td><span class="state-badge st-${e.state}">${e.state}</span></td>
-          <td><b>${e.actorRole}</b></td>
-          <td><span class="mono" title="${e.actorId || ''}">${shortUuid(e.actorId)}</span></td>
-          <td style="font-size:0.8rem">
-            ${e.reason ? `<div>💬 <b>Motivo:</b> ${e.reason}</div>` : ''}
-            ${e.metadata ? `<span class="mono">${JSON.stringify(e.metadata)}</span>` : ''}
-          </td>
-        </tr>`).join('');
-      }
-
-      const dbody = document.getElementById('domain-events-body');
-      if (domainEvents.length === 0) {
-        dbody.innerHTML = '<tr><td colspan="5" class="empty">Aún no se emitieron eventos en esta sesión. Creá o avanzá un viaje para ver el sobre <code>EventEnvelope</code> generado.</td></tr>';
-      } else {
-        dbody.innerHTML = domainEvents.map(ev => `<tr>
-          <td style="color:var(--muted);white-space:nowrap">${new Date(ev.occurredAt).toLocaleString('es-AR')}</td>
-          <td><span class="mono" title="${ev.eventId}">${shortUuid(ev.eventId)}</span></td>
-          <td><b>${ev.eventType}</b> <span class="mono">v${ev.eventVersion}</span></td>
-          <td><span class="mono" title="${ev.tripId}">${shortUuid(ev.tripId)}</span></td>
-          <td><span class="mono">${JSON.stringify(ev.payload)}</span></td>
-        </tr>`).join('');
-      }
-    }
-
-    async function seedData() {
-      const res = await fetch('/api/seed', { method: 'POST' });
-      const data = await res.json();
-      if (res.ok) {
-        showToast('✅ Se insertaron 3 viajes y sus eventos de auditoría en PostgreSQL.');
-        loadData();
-      } else {
-        showToast('❌ ' + (data.error || 'Error'), true);
-      }
-    }
-
-    async function createNewTrip() {
-      const res = await fetch('/api/trips', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({}) });
-      const data = await res.json();
-      if (res.ok) {
-        showToast('✅ Viaje creado en estado PENDING_ARRIVAL (201 Created) con su evento inicial en TripEventHistory y TripCreated emitido.');
-        loadData();
-      } else {
-        showToast('❌ ' + (data.message || data.error), true);
-      }
-    }
-
-    async function testIdempotency() {
-      if (!lastTrip) {
-        return showToast('Primero creá o cargá al menos un viaje para probar reenviar su mismo requestId.', true);
-      }
-      const res = await fetch('/api/trips', {
-        method: 'POST',
-        headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({
-          requestId: lastTrip.requestId,
-          clientId: lastTrip.clientId,
-          driverId: lastTrip.driverId,
-          vehicleId: lastTrip.vehicleId,
-          originLatitude: lastTrip.originLatitude,
-          originLongitude: lastTrip.originLongitude,
-          destinationLatitude: lastTrip.destinationLatitude,
-          destinationLongitude: lastTrip.destinationLongitude,
-        })
+          return;
+        }
+        if (pinnedBtn) {
+          pinnedBtn = null;
+          hidePopover();
+        }
       });
-      const data = await res.json();
-      showToast('🛡️ ' + data.message, !res.ok);
-    }
 
-    async function transition(tripId, targetState, reason = null, cancelledBy = null) {
-      const res = await fetch('/api/transition', {
-        method: 'POST',
-        headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({ tripId, targetState, reason, cancelledBy })
-      });
-      const data = await res.json();
-      if (res.ok) {
-        showToast(`✅ Transición aplicada: Viaje pasó a ${targetState}, se registró auditoría y se emitió el evento de dominio.`);
-        loadData();
-      } else {
-        showToast('❌ ' + (data.message || data.error), true);
-      }
-    }
+      window.addEventListener('scroll', () => {
+        if (pinnedBtn) positionPopover(pinnedBtn);
+        else hidePopover();
+      }, true);
+    })();
 
-    loadData();
+    setCancelRole('CLIENT');
+    checkDemoMode();
+    checkHealth();
+    cargarListaViajes(true);
+    setInterval(checkHealth, 5000);
   </script>
 </body>
 </html>
