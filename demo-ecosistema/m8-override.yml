@@ -1,0 +1,39 @@
+# Override para levantar M8 (2026-10-TPI) junto con M6 (:3006 / PG :5433) y M7 (:8000 / PG :5432 / RMQ :5672)
+# sin choques de puertos en localhost.
+services:
+  postgres:
+    ports: !override
+      - "5434:5432"
+
+  rabbitmq:
+    ports: !override
+      - "5673:5672"
+      - "15673:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 15s
+      retries: 10
+      start_period: 25s
+
+  backend:
+    ports: !override
+      - "3008:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_started
+      mailpit:
+        condition: service_started
+
+  frontend:
+    environment:
+      VITE_API_BASE_URL: http://localhost:3008/api/v1
+    ports: !override
+      - "5173:5173"
+    depends_on:
+      backend:
+        condition: service_started

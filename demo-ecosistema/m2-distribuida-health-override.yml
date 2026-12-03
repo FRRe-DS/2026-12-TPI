@@ -1,0 +1,39 @@
+# Override liviano para correr `npm run integracion:m6` de 2026-17-TPI en equipos con WSL2 <= 4 GiB RAM.
+services:
+  rabbitmq:
+    profiles: !override [desactivado]
+  keycloak-bd:
+    profiles: !override [desactivado]
+  keycloak:
+    depends_on: !override {}
+    command: ["start-dev", "--import-realm"]
+    environment: !override
+      KC_DB: dev-mem
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USUARIO:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_CLAVE:-admin-contrasena-de-desarrollo}
+      KC_HOSTNAME: http://localhost:${KEYCLOAK_PUERTO:-8080}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+      JAVA_OPTS_APPEND: "-Xms256m -Xmx512m"
+    healthcheck:
+      interval: 5s
+      timeout: 5s
+      retries: 40
+      start_period: 120s
+  m6-real:
+    healthcheck:
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 120s
+  m2:
+    environment:
+      M2_TIEMPO_BD_MS: "10000"
+      M2_TIEMPO_MODULOS_MS: "3000"
+      M2_RABBITMQ_URL: ""
+    healthcheck:
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 120s

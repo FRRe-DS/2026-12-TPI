@@ -1,0 +1,68 @@
+# Override para conectar M2 (Grupo 17) + Frontend (:8083) + Keycloak (:8080)
+# directamente al M6 real de Grupo 12 corriendo en el host (http://localhost:3006).
+# Requiere pasar `--env-file ejemplo-front-keycloak.env` de 2026-17-TPI (de alli toma M2_SECRETO_SERVICIO).
+services:
+  rabbitmq:
+    profiles: !override [desactivado]
+
+  keycloak-bd:
+    profiles: !override [desactivado]
+
+  keycloak:
+    image: ${KEYCLOAK_DEMO_IMAGE:-quay.io/keycloak/keycloak:26.8.2}
+    depends_on: !override {}
+    command: ["start-dev", "--import-realm"]
+    environment: !override
+      KC_DB: dev-mem
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USUARIO:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_CLAVE:-admin-contrasena-de-desarrollo}
+      KC_HOSTNAME: http://localhost:8080
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+      JAVA_OPTS_APPEND: "-Xms256m -Xmx512m"
+    healthcheck:
+      interval: 5s
+      timeout: 5s
+      retries: 40
+      start_period: 120s
+
+  m2:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      M2_URL_M6: http://host.docker.internal:3006
+      M2_MODO_TOKENS: jwks
+      M2_EMISOR_TOKENS: http://localhost:8080/realms/ds-2026-realm
+      M2_URL_JWKS: http://keycloak:8080/realms/ds-2026-realm/protocol/openid-connect/certs
+      M2_URL_TOKENS_SERVICIO: ${M2_URL_TOKENS_SERVICIO}
+      M2_CLIENTE_SERVICIO: ${M2_CLIENTE_SERVICIO}
+      M2_SECRETO_SERVICIO: ${M2_SECRETO_SERVICIO}
+      M2_TIEMPO_BD_MS: "10000"
+      M2_TIEMPO_MODULOS_MS: "5000"
+      M2_RABBITMQ_URL: ""
+    healthcheck:
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+  m6:
+    profiles: !override [simulado-desactivado]
+
+  panel:
+    depends_on: !override
+      m2:
+        condition: service_healthy
+    environment: !override
+      PANEL_MODO_AUTH: oidc
+      PANEL_ESCUCHA: 0.0.0.0
+      PANEL_PUERTO: "8083"
+      PANEL_URL_M2: http://m2:8082
+      PANEL_URL_M2_PUBLICA: http://localhost:8082
+      PANEL_ORIGEN_PUBLICO: http://localhost:8083
+      PANEL_OIDC_EMISOR: http://localhost:8080/realms/ds-2026-realm
+      PANEL_OIDC_URL_INTERNA: http://keycloak:8080/realms/ds-2026-realm
+      PANEL_OIDC_CLIENTE: m2-front
+      PANEL_TIEMPO_IDENTIDAD_MS: "5000"
+      PANEL_M6_SIMULADO: "no"
