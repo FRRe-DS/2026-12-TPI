@@ -2211,9 +2211,31 @@
 
       const started = performance.now();
       try {
+        // M8 nuevo exige JWT. Si el proveedor de desarrollo esta habilitado,
+        // se pide un token CLIENTE para el propio pasajero.
+        let m8Token = null;
+        try {
+          const tokenRes = await fetch('http://localhost:3008/api/v1/auth/dev/token', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              role: 'CLIENTE',
+              sub: activeTrip.clientId,
+              expiresInSeconds: 900,
+            }),
+          });
+          if (tokenRes.ok) {
+            const tokenData = await tokenRes.json();
+            m8Token = tokenData.access_token || null;
+          }
+        } catch {}
+
+        const headers = { 'Content-Type': 'application/json' };
+        if (m8Token) headers.Authorization = `Bearer ${m8Token}`;
+
         const res = await fetch(url, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify(payload),
         });
         const elapsedMs = Math.round(performance.now() - started);
@@ -2226,7 +2248,7 @@
           actor: 'App → M8 (:3008)',
           status: res.status,
           elapsedMs,
-          requestHeaders: { 'Content-Type': 'application/json' },
+          requestHeaders: headers,
           requestBody: payload,
           responseHeaders: {},
           responseBody: data,

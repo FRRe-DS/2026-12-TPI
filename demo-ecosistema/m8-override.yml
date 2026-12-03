@@ -5,6 +5,11 @@ services:
     ports: !override
       - "5434:5432"
 
+  # El Redis de M5 ya usa 6379. M8 lo publica en 6380 para poder convivir.
+  redis:
+    ports: !override
+      - "6380:6379"
+
   rabbitmq:
     ports: !override
       - "5673:5672"
@@ -19,6 +24,10 @@ services:
   backend:
     ports: !override
       - "3008:3000"
+    environment:
+      # El panel M6 corre en 3006 y el dashboard de M8 en 5173.
+      # Para la demo local permitimos ambos orígenes.
+      CORS_ORIGIN: "*"
     depends_on:
       postgres:
         condition: service_healthy

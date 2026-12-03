@@ -1,0 +1,23 @@
+﻿# Override SOLO para la demo local.
+# - M7 API en :8001 para no chocar con M5 (:8000).
+# - AUTH_DISABLED=true para no necesitar Keycloak en la demo.
+# - El consumidor de M7 se conecta al RabbitMQ de M6 (:5672) en el host,
+#   asÃ­ M5 y M7 pueden consumir los mismos eventos de M6.
+# Requiere en 2026-06-TPI/.env:
+#   M6_RABBITMQ_URL=amqp://m6:m6_dev@host.docker.internal:5672/%2F
+services:
+  m7-api:
+    ports: !override
+      - "8001:8000"
+    environment:
+      AUTH_DISABLED: "true"
+      CARGAR_REGLAS_INICIALES: "true"
+
+  m7-consumidor:
+    depends_on: !override
+      m7-db:
+        condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      RABBITMQ_URL: ${M6_RABBITMQ_URL:?Configurar M6_RABBITMQ_URL en 2026-06-TPI/.env}

@@ -1,14 +1,18 @@
-# Levanta Bloque 2 de demo en vivo: M6 local (:3006) + M2 (G17 :8082) + Frontend M2 (:8083) + Keycloak (:8080).
+﻿# Levanta Bloque 2 de demo en vivo: M6 local (:3006) + M2 (G17 :8082) + Frontend M2 (:8083) + Keycloak (:8080).
 # Asume que 2026-17-TPI esta clonado como repo hermano de 2026-12-TPI.
 $ErrorActionPreference = "Stop"
 
 $demoDir = $PSScriptRoot
 $repoM6 = Split-Path -Parent $demoDir
 $workspace = Split-Path -Parent $repoM6
-$repoM2 = Join-Path $workspace "2026-17-TPI"
+$repoM2 = if ($env:M2_REPO) { $env:M2_REPO } else { Join-Path $workspace "2026-17-TPI" }
 
-Write-Host "==> 1) Pausando M7 y M8 (si estaban corriendo) para cuidar RAM en WSL2..." -ForegroundColor Cyan
-docker stop 2026-06-tpi-m7-api-1 2026-06-tpi-m7-consumidor-1 2026-06-tpi-m7-db-1 2026-06-tpi-m7-rabbitmq-1 2026-06-tpi-m7-redis-1 g10_m8_backend g10_m8_frontend g10_m8_postgres g10_m8_rabbitmq g10_m8_redis g10_m8_mailpit 2>$null | Out-Null
+if (-not (Test-Path (Join-Path $repoM2 "docker-compose.yml"))) {
+  throw "No encuentro 2026-17-TPI. Clonalo como hermano de 2026-12-TPI o definÃ­ `$env:M2_REPO."
+}
+
+Write-Host "==> 1) Pausando M7/M8 y liberando :8080 y :8082..." -ForegroundColor Cyan
+docker stop 2026-06-tpi-m7-api-1 2026-06-tpi-m7-consumidor-1 2026-06-tpi-m7-db-1 2026-06-tpi-m7-rabbitmq-1 2026-06-tpi-m7-redis-1 g10_m8_backend g10_m8_frontend g10_m8_postgres g10_m8_rabbitmq g10_m8_redis g10_m8_mailpit keycloak-keycloak-1 keycloak-postgres-1 m2-integracion-m2-1 m2-integracion-m6-real-1 m2-integracion-rabbitmq-1 m2-integracion-keycloak-1 m2-integracion-keycloak-bd-1 m2-integracion-bd-1 m2-integracion-m6-real-bd-1 m2-integracion-redis-1 2>$null | Out-Null
 
 Write-Host "==> 2) Asegurando PostgreSQL de M6 (:5433)..." -ForegroundColor Cyan
 docker compose -f (Join-Path $repoM6 "docker-compose.yml") up -d db

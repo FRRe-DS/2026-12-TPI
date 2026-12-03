@@ -11,7 +11,10 @@ const KC_TOKEN =
 
 const CLIENTE2_ID = "c1e00000-0000-4000-8000-000000000002";
 const CLIENTE2_USER = process.env.M2_DEMO_USER || "cliente2";
-const CLIENTE2_PASS = process.env.M2_DEMO_PASS || "cliente2-contrasena-de-desarrollo";
+const CLIENTE2_PASS = process.env.M2_DEMO_PASS;
+if (!CLIENTE2_PASS) {
+  throw new Error("Falta M2_DEMO_PASS. Pasala por entorno; no se guarda en el repo (RNF-19).");
+}
 const DRIVER_ID = "d0000000-0000-4000-8000-000000000012";
 const VEHICLE_ID = "b0000000-0000-4000-8000-000000000012";
 
