@@ -1,11 +1,37 @@
-// Prueba integrada en vivo: M6 (G12 :3006) + M8 QR (G10 :3008) + RabbitMQ + M7 Pagos (G6 :8000)
+// Prueba integrada en vivo: M6 (G12 :3006) + M8 QR (G10 :3008) + RabbitMQ + M7 Pagos (G6 :8001)
 import crypto from "node:crypto";
 
 const M6_URL = (process.env.M6_API_URL || "http://localhost:3006") + "/api/v1";
 const M8_URL = (process.env.M8_API_URL || "http://localhost:3008") + "/api/v1";
-const M7_URL = process.env.M7_API_URL || "http://localhost:8000";
+const M7_URL = process.env.M7_API_URL || "http://localhost:8001";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function waitFor(fn, timeoutMs = 15000, intervalMs = 500) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const value = await fn();
+    if (value) return value;
+    await sleep(intervalMs);
+  }
+  return null;
+}
+
+async function getM8DevToken(role, sub) {
+  const res = await fetch(`${M8_URL}/auth/dev/token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ role, sub, expiresInSeconds: 900 }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || !body.access_token) {
+    throw new Error(
+      `M8 no emitio token de desarrollo (${res.status}). ` +
+        "Verifica AUTH_DEV_TOKEN_PROVIDER_ENABLED=true en M8."
+    );
+  }
+  return body.access_token;
+}
 
 async function run() {
   const clientId = crypto.randomUUID();
@@ -44,11 +70,15 @@ async function run() {
   });
   const arrBody = await arrRes.json();
   console.log(`   OK HTTP ${arrRes.status} | state=${arrBody.state}`);
+  if (arrRes.status !== 200) throw new Error(`M6 arrived fallo: ${JSON.stringify(arrBody)}`);
 
   console.log("\n3. [App -> M8 :3008] POST /api/v1/viajes/{id}/qr...");
+  const m8ClienteToken = await getM8DevToken("CLIENTE", clientId).catch(() => null);
+  const qrHeaders = { "Content-Type": "application/json" };
+  if (m8ClienteToken) qrHeaders.Authorization = `Bearer ${m8ClienteToken}`;
   const qrRes = await fetch(`${M8_URL}/viajes/${trip.id}/qr`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: qrHeaders,
     body: JSON.stringify({ clienteId: clientId, validezSegundos: 600 }),
   });
   const qrBody = await qrRes.json();
@@ -78,8 +108,9 @@ async function run() {
   console.log(
     `   OK HTTP ${compRes.status} | state=${compBody.state} | distanceKm=${compBody.closure?.distanceKm} | durationSeconds=${compBody.closure?.durationSeconds}`
   );
+  if (compRes.status !== 200) throw new Error(`M6 complete fallo: ${JSON.stringify(compBody)}`);
 
-  console.log("\n6. Esperando 3s a que Outbox de M6 y consumidor de M7 procesen trip.completed...");
+  console.log("\n6. Esperando a que Outbox de M6 y consumidor de M7 procesen trip.completed...");
   await sleep(3000);
 
   const healthRes = await fetch((process.env.M6_API_URL || "http://localhost:3006") + "/health/details");
@@ -91,11 +122,31 @@ async function run() {
   const m7Health = await fetch(`${M7_URL}/health`).catch(() => null);
   console.log(`   M7 API -> HTTP ${m7Health?.status ?? "ERROR"}`);
 
+  console.log("\n7. Verificando que M7 haya registrado el pago del viaje...");
+  const pago = await waitFor(async () => {
+    const res = await fetch(
+      `${M7_URL}/api/v1/pagos?viaje_id=${encodeURIComponent(trip.id)}&size=20`
+    );
+    if (res.status === 401 || res.status === 403) {
+      throw new Error(
+        `M7 respondio ${res.status}. Revisa AUTH_DISABLED=true en 2026-06-TPI/.env (demo) o configura un token de servicio.`
+      );
+    }
+    if (!res.ok) return null;
+    const body = await res.json();
+    return (body.items || []).find((p) => p.viaje_id === trip.id) || null;
+  }, 15000);
+
+  if (!pago) throw new Error(`M7 no registro el pago del viaje ${trip.id}`);
+  console.log(`   OK M7 pago=${pago.id} | monto=${pago.monto} | estado=${pago.estado}`);
+
   const histRes = await fetch(`${M6_URL}/trips/${trip.id}/history`, {
     headers: { Authorization: `Bearer CLIENT:${clientId}` },
   });
   const hist = await histRes.json();
-  console.log(`\n7. [RF-6.8] Historial inmutable: ${hist.items?.length ?? 0} transiciones registradas.`);
+  const transiciones = hist.transitions || [];
+  if (!transiciones.length) throw new Error("M6 no devolvio transiciones del historial");
+  console.log(`\n8. [RF-6.8] Historial inmutable: ${transiciones.length} transiciones registradas.`);
   console.log(`\n=== LISTO! tripId=${trip.id} ===`);
 }
 

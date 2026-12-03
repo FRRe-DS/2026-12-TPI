@@ -39,10 +39,15 @@ const EXCHANGE = process.env.RABBITMQ_EXCHANGE?.trim() || "m6.events";
 const QUEUE_NAME = "demo.ecosistema.m6_to_m8";
 
 const M6_URL = (process.env.M6_API_URL || "http://localhost:3006").replace(/\/$/, "");
-const M7_URL = (process.env.M7_API_URL || "http://localhost:8000").replace(/\/$/, "");
+const M7_URL = (process.env.M7_API_URL || "http://localhost:8001").replace(/\/$/, "");
 const M8_URL = (process.env.M8_API_URL || "http://localhost:3008").replace(/\/$/, "");
 const MAILPIT_URL = (process.env.MAILPIT_URL || "http://localhost:8025").replace(/\/$/, "");
+const RABBITMQ_UI_URL = (process.env.RABBITMQ_UI_URL || "http://localhost:15672").replace(/\/$/, "");
+const M8_DASHBOARD_URL = (process.env.M8_DASHBOARD_URL || "http://localhost:5173").replace(/\/$/, "");
 const M8_SERVICE_TOKEN = process.env.M8_SERVICE_TOKEN?.trim() || "";
+const DEMO_FALLBACK_MONTO = Number(process.env.DEMO_FALLBACK_MONTO || 0);
+const m8AuthHeaders = () =>
+  M8_SERVICE_TOKEN ? { authorization: `Bearer ${M8_SERVICE_TOKEN}` } : {};
 
 if (!RABBITMQ_URL) {
   console.error("[Ecosistema] Falta RABBITMQ_URL en el entorno o en backend/.env");
@@ -106,11 +111,15 @@ async function getTripFromM6(tripId) {
 }
 
 async function findM7PaymentForTrip(tripId) {
-  for (let i = 0; i < 6; i++) {
-    const r = await fetchJsonSafe(`${M7_URL}/api/v1/pagos?size=20`);
+  for (let i = 0; i < 8; i++) {
+    const r = await fetchJsonSafe(
+      `${M7_URL}/api/v1/pagos?viaje_id=${encodeURIComponent(tripId)}&size=20`
+    );
+    // Sin token, M7 responde 401. No tiene sentido seguir reintentando.
+    if (r.status === 401 || r.status === 403) return null;
     const found = r.data?.items?.find((p) => p.viaje_id === tripId);
     if (found) return found;
-    await sleep(450);
+    await sleep(500);
   }
   return null;
 }
@@ -129,12 +138,16 @@ async function forwardEventToM8(routingKey, envelope) {
       : null,
   ]);
 
-  const monto =
-    typeof m7Payment?.monto === "number"
-      ? m7Payment.monto
-      : routingKey === "trip.completed"
-        ? 1850
-        : undefined;
+  const montoM7 = Number(m7Payment?.monto);
+  const tieneMontoM7 = Number.isFinite(montoM7) && montoM7 > 0;
+  // No inventar un importe si M7 no respondió. El fallback es opcional y
+  // explícito para no mostrar datos falsos en la demo.
+  const monto = tieneMontoM7
+    ? montoM7
+    : routingKey === "trip.completed" && DEMO_FALLBACK_MONTO > 0
+      ? DEMO_FALLBACK_MONTO
+      : undefined;
+  const montoDemo = monto !== undefined && !tieneMontoM7;
 
   const body = {
     eventoId: envelope.eventId || crypto.randomUUID(),
@@ -159,8 +172,7 @@ async function forwardEventToM8(routingKey, envelope) {
     },
   };
 
-  const headers = { "content-type": "application/json" };
-  if (M8_SERVICE_TOKEN) headers.authorization = `Bearer ${M8_SERVICE_TOKEN}`;
+  const headers = { "content-type": "application/json", ...m8AuthHeaders() };
 
   const m8Res = await enqueueM8(async () => {
     if (routingKey === "trip.arrived") await sleep(1800);
@@ -172,7 +184,7 @@ async function forwardEventToM8(routingKey, envelope) {
     });
   });
 
-  return { ...m8Res, m7Payment, tipoM8: map.tipo, monto };
+  return { ...m8Res, m7Payment, tipoM8: map.tipo, monto, montoDemo };
 }
 
 async function startRabbitConsumer() {
@@ -192,7 +204,7 @@ async function startRabbitConsumer() {
 
       const ch = await conn.createChannel();
       await ch.assertExchange(EXCHANGE, "topic", { durable: true });
-      await ch.assertQueue(QUEUE_NAME, { durable: false, autoDelete: true });
+      await ch.assertQueue(QUEUE_NAME, { durable: true, autoDelete: false });
       for (const rk of Object.keys(M6_TO_M8_TYPE)) {
         await ch.bindQueue(QUEUE_NAME, EXCHANGE, rk);
       }
@@ -206,7 +218,6 @@ async function startRabbitConsumer() {
         } catch {
           envelope = { raw: msg.content.toString("utf8") };
         }
-        ch.ack(msg);
 
         const meta = M6_TO_M8_TYPE[routingKey] || { tipo: routingKey, titulo: routingKey, icono: "⚡" };
         const record = {
@@ -220,6 +231,7 @@ async function startRabbitConsumer() {
           tipoM8: meta.tipo,
           m7Status: routingKey === "trip.completed" || routingKey === "trip.cancelled" ? "procesando" : "n/a",
           m7Monto: null,
+          montoDemo: false,
           m8Status: "enviando",
           payload: envelope,
         };
@@ -228,15 +240,25 @@ async function startRabbitConsumer() {
         if (liveEvents.length > 40) liveEvents.pop();
         broadcast("amqp_event", record);
 
-        const fwd = await forwardEventToM8(routingKey, envelope);
-        record.m8Status = fwd.ok ? "ok" : `error_${fwd.status}`;
-        if (fwd.m7Payment) {
-          record.m7Status = fwd.m7Payment.estado || "aprobado";
-          record.m7Monto = fwd.m7Payment.monto;
-        } else if (routingKey === "trip.completed") {
-          record.m7Status = "sin_respuesta";
-        } else if (routingKey === "trip.cancelled") {
-          record.m7Status = "sin_cargo";
+        try {
+          const fwd = await forwardEventToM8(routingKey, envelope);
+          record.m8Status = fwd.ok ? "ok" : `error_${fwd.status}`;
+          record.montoDemo = Boolean(fwd.montoDemo);
+          if (fwd.m7Payment) {
+            record.m7Status = fwd.m7Payment.estado || "aprobado";
+            record.m7Monto = fwd.m7Payment.monto;
+          } else if (routingKey === "trip.completed") {
+            record.m7Status = "sin_respuesta";
+          } else if (routingKey === "trip.cancelled") {
+            record.m7Status = "sin_cargo";
+          }
+        } catch (err) {
+          record.m8Status = "error";
+          if (record.m7Status === "procesando") record.m7Status = "error";
+          console.error("[Bridge] Error procesando evento:", err?.message || err);
+        } finally {
+          // Confirmar recién después de intentar el puente a M8.
+          ch.ack(msg);
         }
 
         broadcast("amqp_updated", record);
@@ -257,8 +279,8 @@ async function getSnapshot() {
     fetchJsonSafe(`${M6_URL}/health/details`),
     fetchJsonSafe(`${M7_URL}/health`),
     fetchJsonSafe(`${M7_URL}/api/v1/pagos?size=15`),
-    fetchJsonSafe(`${M8_URL}/api/v1/comprobantes?size=15`),
-    fetchJsonSafe(`${M8_URL}/api/v1/notificaciones?size=15`),
+    fetchJsonSafe(`${M8_URL}/api/v1/comprobantes?size=15`, { headers: m8AuthHeaders() }),
+    fetchJsonSafe(`${M8_URL}/api/v1/notificaciones?size=15`, { headers: m8AuthHeaders() }),
     fetchJsonSafe(`${MAILPIT_URL}/api/v1/messages?limit=10`),
   ]);
 
@@ -487,10 +509,10 @@ const HTML = `<!doctype html>
       </div>
     </div>
     <div class="pills">
-      <a class="pill" href="${M6_URL}/" target="_blank"><span id="d-m6" class="dot"></span>M6 :3006</a>
-      <a class="pill" href="http://localhost:15672/" target="_blank"><span id="d-mq" class="dot"></span>RabbitMQ :5672</a>
-      <a class="pill" href="${M7_URL}/docs" target="_blank"><span id="d-m7" class="dot"></span>M7 Pagos :8000</a>
-      <a class="pill" href="http://localhost:5173/" target="_blank"><span id="d-m8" class="dot"></span>M8 Dashboard :5173</a>
+      <a class="pill" href="${M6_URL}/" target="_blank"><span id="d-m6" class="dot"></span>M6 Viajes</a>
+      <a class="pill" href="${RABBITMQ_UI_URL}/" target="_blank"><span id="d-mq" class="dot"></span>RabbitMQ</a>
+      <a class="pill" href="${M7_URL}/docs" target="_blank"><span id="d-m7" class="dot"></span>M7 Pagos</a>
+      <a class="pill" href="${M8_DASHBOARD_URL}/" target="_blank"><span id="d-m8" class="dot"></span>M8 Dashboard</a>
       <a class="pill" href="${MAILPIT_URL}/" target="_blank"><span id="d-mail" class="dot"></span>Mailpit :8025</a>
     </div>
   </header>
@@ -504,7 +526,7 @@ const HTML = `<!doctype html>
         <span id="a-1" class="arrow">━━▶</span>
         <div id="n-mq" class="node">📨 RabbitMQ <small>exchange: m6.events</small></div>
         <span id="a-2" class="arrow">━━▶</span>
-        <div id="n-m7" class="node">💳 M7 Pagos <small>Grupo 6 • :8000</small></div>
+        <div id="n-m7" class="node">💳 M7 Pagos <small>Grupo 6 • :8001</small></div>
         <span class="arrow">+</span>
         <div id="n-m8" class="node">📄 M8 PDF &amp; Mail <small>Grupo 10 • :3008</small></div>
       </div>
@@ -664,7 +686,8 @@ const HTML = `<!doctype html>
           const cid = c.comprobanteId || c.id;
           const isFresh = !firstLoad && !knownCompIds.has(cid);
           const monto = c.importe?.monto ?? c.amount ?? 0;
-          const pdfUrl = M8_BASE + (c.urlPdf || ('/api/v1/comprobantes/' + cid + '/pdf'));
+          const pdfRel = c.urlPdf || ('/api/v1/comprobantes/' + cid + '/pdf');
+          const pdfUrl = '/api/m8/pdf?url=' + encodeURIComponent(M8_BASE + pdfRel);
           return '<div class="card ' + (isFresh ? 'fresh' : '') + '">' +
             '<div class="row">' +
               '<strong>' + esc(c.codigoComprobante || c.receiptCode || 'REC') + '</strong>' +
@@ -727,13 +750,13 @@ const HTML = `<!doctype html>
       const evs = state.events || [];
       document.getElementById('cnt-ev').textContent = evs.length + ' en vivo';
       if (!evs.length) {
-        list.innerHTML = '<div class="empty"><strong>Escuchando RabbitMQ (m6.events)...</strong>Apenas crees, inicies, finalices o canceles un viaje en http://localhost:3006/ va a aparecer el evento real acá en tiempo real.</div>';
+        list.innerHTML = '<div class="empty"><strong>Escuchando RabbitMQ (m6.events)...</strong>Apenas crees, inicies, finalices o canceles un viaje en ${M6_URL}/ va a aparecer el evento real acá en tiempo real.</div>';
         return;
       }
       list.innerHTML = evs.map((e) => {
         const m7Tag = e.m7Status === 'n/a'
           ? ''
-          : '<span class="chip ' + (e.m7Monto != null ? 'chip-ok' : 'chip-warn') + '">M7: ' + (e.m7Monto != null ? fmtArs(e.m7Monto) : esc(e.m7Status)) + '</span>';
+          : '<span class="chip ' + (e.m7Monto != null ? 'chip-ok' : 'chip-warn') + '">M7: ' + (e.m7Monto != null ? fmtArs(e.m7Monto) + (e.montoDemo ? ' (demo)' : '') : esc(e.m7Status)) + '</span>';
         const m8Tag = '<span class="chip ' + (e.m8Status === 'ok' ? 'chip-purple' : 'chip-warn') + '">M8: ' + (e.m8Status === 'ok' ? esc(e.tipoM8) : esc(e.m8Status)) + '</span>';
         return '<div class="card fresh">' +
           '<div class="row">' +
@@ -796,6 +819,28 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/" || url.pathname === "/index.html") {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     res.end(HTML);
+    return;
+  }
+  if (url.pathname === "/api/m8/pdf") {
+    const target = url.searchParams.get("url") || "";
+    const prefix = `${M8_URL}/api/v1/comprobantes/`;
+    if (!target.startsWith(prefix)) {
+      res.writeHead(400, { "content-type": "text/plain; charset=utf-8" });
+      res.end("URL de comprobante invalida");
+      return;
+    }
+    try {
+      const upstream = await fetch(target, { headers: m8AuthHeaders() });
+      const body = Buffer.from(await upstream.arrayBuffer());
+      res.writeHead(upstream.status, {
+        "content-type": upstream.headers.get("content-type") || "application/pdf",
+        "content-length": body.length,
+      });
+      res.end(body);
+    } catch (err) {
+      res.writeHead(502, { "content-type": "text/plain; charset=utf-8" });
+      res.end(`No se pudo obtener el PDF: ${err?.message || err}`);
+    }
     return;
   }
   if (url.pathname === "/api/snapshot") {
